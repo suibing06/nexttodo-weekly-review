@@ -1,0 +1,6 @@
+#list {
+  margin: var(--nt-space);
+  border-radius: var(--nt-radius);
+  background: var(--nt-group);
+  overflow: hidden;
+}
