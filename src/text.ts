@@ -1,0 +1,124 @@
+// Interface copy in Chinese and English. Generated report content follows the report language.
+export type Lang = "zh" | "en";
+export type Text = {
+  title: string;
+  subtitle: string;
+  generate: string;
+  generating: string;
+  copy: string;
+  copied: string;
+  copyHint: string;
+  scopeNote: string;
+  history: string;
+  noHistory: string;
+  regenerate: string;
+  aiNote: string;
+  saved: string;
+  saveFailed: string;
+  panelLabel: string;
+  panelOpen: string;
+  settingsTitle: string;
+  weekStart: string;
+  weekStartSub: string;
+  monday: string;
+  sunday: string;
+  scope: string;
+  scopeSub: string;
+  allTasks: string;
+  tone: string;
+  toneSub: string;
+  formal: string;
+  concise: string;
+  casual: string;
+  aiSwitch: string;
+  aiSwitchSub: string;
+  reminder: string;
+  reminderSub: string;
+  reminderUnsupported: string;
+  keep: string;
+  keepSub: string;
+  save: string;
+};
+
+const ZH: Text = {
+  title: "复盘周报",
+  subtitle: "把一周的任务记录整理成可复制的 Markdown 周报",
+  generate: "生成本周周报",
+  generating: "正在生成…",
+  copy: "复制周报",
+  copied: "已复制",
+  copyHint: "也可以选中下面的文字手动复制",
+  scopeNote: "当前仅统计所选文件夹，数据可能不完整",
+  history: "历史周报",
+  noHistory: "还没有历史周报",
+  regenerate: "重新生成",
+  aiNote: "开启后，事项标题和日期会发送给 AI 服务商",
+  saved: "已保存",
+  saveFailed: "已生成但未能保存历史",
+  panelLabel: "本周已完成",
+  panelOpen: "打开复盘周报",
+  settingsTitle: "复盘周报设置",
+  weekStart: "周起始日",
+  weekStartSub: "周报统计区间的第一天",
+  monday: "周一",
+  sunday: "周日",
+  scope: "统计范围",
+  scopeSub: "指定文件夹时不含根目录事项",
+  allTasks: "所有事项",
+  tone: "输出语气",
+  toneSub: "只影响标题措辞，不影响数据",
+  formal: "正式",
+  concise: "简洁",
+  casual: "口语",
+  aiSwitch: "AI 复盘（可选）",
+  aiSwitchSub: "开启后，事项标题和日期会发送给 AI 服务商；默认关闭",
+  reminder: "每周五提醒",
+  reminderSub: "周五 18:00 生成并通知；网页端不可用",
+  reminderUnsupported: "当前设备不支持通知，已禁用",
+  keep: "历史保留周数",
+  keepSub: "超出后按周次淘汰",
+  save: "保存",
+};
+
+const EN: Text = {
+  title: "Weekly Review",
+  subtitle: "Turn a week of task history into a copy-ready Markdown report",
+  generate: "Generate this week's report",
+  generating: "Generating…",
+  copy: "Copy report",
+  copied: "Copied",
+  copyHint: "You can also select the text below and copy it manually",
+  scopeNote: "Only the selected folders are included; data may be incomplete",
+  history: "Past reports",
+  noHistory: "No past reports yet",
+  regenerate: "Regenerate",
+  aiNote: "When on, task titles and dates are sent to your AI provider",
+  saved: "Saved",
+  saveFailed: "Report generated but history could not be saved",
+  panelLabel: "Done this week",
+  panelOpen: "Open Weekly Review",
+  settingsTitle: "Weekly Review settings",
+  weekStart: "Week starts on",
+  weekStartSub: "First day of the report range",
+  monday: "Monday",
+  sunday: "Sunday",
+  scope: "Scope",
+  scopeSub: "A chosen folder excludes tasks at the root",
+  allTasks: "All tasks",
+  tone: "Tone",
+  toneSub: "Changes headings only, never the data",
+  formal: "Formal",
+  concise: "Concise",
+  casual: "Casual",
+  aiSwitch: "AI review (optional)",
+  aiSwitchSub: "When on, task titles and dates are sent to your AI provider; off by default",
+  reminder: "Friday reminder",
+  reminderSub: "Generate and notify at 18:00 on Friday; unavailable on the web",
+  reminderUnsupported: "Notifications are unavailable here; disabled",
+  keep: "Weeks to keep",
+  keepSub: "Older weeks are dropped",
+  save: "Save",
+};
+
+export const langOf = (): Lang => (nt.context.language === "en" ? "en" : "zh");
+export const say = (lang: Lang = langOf()): Text => (lang === "en" ? EN : ZH);

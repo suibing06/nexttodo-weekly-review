@@ -1,12 +1,21 @@
 {
-  "name": { "zh": "今天截止", "en": "Due today" },
-  "description": { "zh": "列出今天截止和已经过期的事项", "en": "Lists the tasks due today or overdue" },
-  "author": { "name": "NextTodo" },
+  "name": { "zh": "复盘周报", "en": "Weekly Review" },
+  "description": {
+    "zh": "把一周任务记录整理成可复制的 Markdown 周报，可选 AI 复盘。",
+    "en": "Turn a week of task history into a copy-ready Markdown review, with optional AI insights grounded in your own data."
+  },
+  "author": { "name": "suibing06", "url": "https://github.com/suibing06" },
   "version": "1.0.0",
-  "api": "1.0",
-  "categories": ["view"],
+  "api": "1.2",
+  "categories": ["stats", "tool"],
   "icon": "icon.svg",
+  "screenshots": ["screenshots/01-report.jpg", "screenshots/02-panel.jpg"],
   "screens": ["phone", "computer"],
-  "permissions": ["read"],
-  "pages": [{ "id": "today", "title": { "zh": "今天截止", "en": "Due today" }, "icon": "icon.svg", "file": "index.html" }]
+  "permissions": ["read", "ai", "notify"],
+  "pages": [
+    { "id": "weekly", "title": { "zh": "复盘周报", "en": "Weekly Review" }, "icon": "icon.svg", "file": "index.html" }
+  ],
+  "panels": [{ "id": "weekly-next", "at": "next", "file": "next.html" }],
+  "settings": "settings.html",
+  "background": "background.html"
 }

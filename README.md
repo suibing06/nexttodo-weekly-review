@@ -1,36 +1,55 @@
-# NextTodo 插件模板
+# 复盘周报
 
 [English](README.en.md)
 
-用 TypeScript 和 Vite 写 [NextTodo](https://github.com/JunieXD/NextTodo) 插件的起点。它本身就是一个插件“今天截止”：一页列出今天截止和已经过期的事项。
+把一周的任务记录整理成可直接复制的 Markdown 周报：自动按文件夹分组统计本周完成、进行中和下周计划，还能选一段基于真实数据的 AI 复盘。默认离线生成，不调用 AI、不联网；所有数据来自你自己的 NextTodo。
 
-`README.md` 和 `README.en.md` 会打进插件包，按界面语言显示在 NextTodo 安装插件的确认框和插件详情里。写好插件后换成插件自己的介绍：一开始只显示前 4 行，开头先写清它做什么（开头的一级标题和其他语言的链接不显示），开发说明放后面。完整的开发文档见官网[开发插件](https://juniexd.github.io/NextTodo/guide/plugins)。
+| 周报页面 | 「接下来」顶部卡片 |
+| :---: | :---: |
+| ![周报页面：Markdown 预览与历史](screenshots/01-report.jpg) | ![接下来顶部的本周完成卡片](screenshots/02-panel.jpg) |
 
-## 开始
+两张都是真实 NextTodo 界面；英文界面只翻译界面标签，周报内容的语气按设置生成（中文界面下是中文）。
 
-须安装 Node.js 22.12 或更新的版本。
+## 功能
 
-1. 在 GitHub 上点 “Use this template” 建自己的仓库，克隆下来。
-2. 改 `plugin.json`：名字、介绍、作者、分类、权限和页面。在 VS Code 里打开时有字段的提示和校验。
-3. `npm install`，再 `npm run build`，打出 `dist/plugin.zip`。
-4. 在 NextTodo 的“设置 → 插件 → 添加插件 → 从文件安装”里选它，就能看到效果。
-5. 边写边看：`npm run dev`，再在网页版或桌面 App 的“设置 → 插件”里打开“开发者模式”，改了代码几秒内就重新加载。`plugin.json` 改了要重新打包、从文件安装；手机上也是每次重新打包、从文件安装。
+- **一键生成**：点「生成本周周报」，读取本周任务与完成记录，拼出四节 Markdown：本周完成 / 进行中 / 下周计划 / 复盘。完成记录包含本周内完成的事项，以及虽已删除但本周完成过的记录。
+- **分组与范围**：按文件夹名分组，无文件夹归「未分类」；周起始日默认周一，可在设置里改成周日；统计范围可选所有事项或指定文件夹（含子文件夹）。范围受限时页面顶部显示「当前仅统计所选文件夹，数据可能不完整」。
+- **AI 复盘（可选、默认关）**：开启后调用一次 `nt.ai.complete()`，要求返回 `summary / highlights / risks / next_focus` JSON，渲染进第四节。开启后事项标题和日期会发送给你在 NextTodo 里配置的 AI 服务商，按服务商计费；失败、限流或超时会 toast 说明原因并保留纯模板。
+- **复制与归档**：优先用 `nt.device.copy` 一键复制，不支持时退化为可选中的只读文本框。每周生成后把结构化摘要存进 `nt.storage`（键 `report:2026-W51`），每周约 2–5 KB；默认保留 12 周，可在设置里改成 4 / 12 / 24 周，超出按周次淘汰。
+- **历史**：页面下方列出已保存的周报，可查看任意一周，也可按该周日期重新生成。
+- **「接下来」卡片**：只读显示「本周已完成 12 / 18 项」；点按尝试打开插件页面，若客户端不支持从面板打开页面则给出提示。
+- **周五提醒（可选、默认关）**：开启后后台安排周五 18:00 生成并通知一次；网页端不支持通知时开关禁用。App 退出后不补发，所以打开页面时若本周没有报告仍可当场生成。
 
-页面在 `index.html` 和 `src/` 里。界面用 NextTodo 放进页面的组件（`<nt-button>`、`<nt-row>`、`<nt-task>` 等）和 `--nt-` 开头的主题变量，跟着 NextTodo 的主题、深浅色和字号变。
+## 设置
+
+- 周起始日：周一 / 周日（默认周一）
+- 统计范围：所有事项 / 指定文件夹（默认所有）
+- 输出语气：正式 / 简洁 / 口语（只影响标题措辞，不影响数据）
+- AI 复盘：默认关闭；开启后事项标题和日期会发送给 AI 服务商
+- 每周五提醒：默认关闭；网页端不可用
+- 历史保留周数：4 / 12 / 24（默认 12）
+
+## 数据与权限
+
+- 只申请 `read` / `ai` / `notify` 三项权限，不申请 `network`、`write` 或其他权限；不联网，不写任何事项或文件夹。
+- `read` 用于读事项、文件夹、完成记录与改动记录；改动记录 `nt.history` 在用户选择文件夹范围时会被拒绝，此时跳过延期分析并显示范围提示，不影响周报生成。
+- 插件自己的数据只有 `reviewConfig` 和 `report:YYYY-Www` 两类键；不存事项标题之外的敏感内容。
+
+## 本地验证与开发
+
+```sh
+npm install
+npm test                         # 纯函数测试：周边界、分组、AI 解析、历史淘汰
+npm run build                    # 类型检查并打出 dist/plugin.zip
+npm run check -- --strict        # 安装检查 + 开发规范检查
+npm run dev                      # 配合 NextTodo 开发者模式，http://127.0.0.1:5174
+```
+
+从「设置 → 插件 → 添加插件 → 从文件安装」选 `dist/plugin.zip` 试用；改 `plugin.json` 后需重新构建并安装。
 
 ## 发布
 
-仓库须公开，其他人才能从 GitHub 安装。
-
-1. 改 `plugin.json` 的 `version`，提交；`package-lock.json` 保留并一起提交，发布时按它安装依赖。
-2. 打标签并推送，标签的说明就是更新说明：`git tag -a v1.0.1 -m "修好了……"`，`git push origin v1.0.1`。
-3. GitHub Actions 检查后发 Release，附上 `plugin.zip`。别人在“添加插件”里贴仓库地址就能安装，之后每天自动更新。
-4. 想进社区列表，打标签前先用 `npm i -D @nexttodo/plugin@latest` 升到最新的检查工具（社区列表用最新的查，规则会增加），`npm run check -- --strict` 没有提示再发布，然后给 [nexttodo-plugins](https://github.com/JunieXD/nexttodo-plugins) 提 PR。
-
-## 命令
-
-| 命令 | 做什么 |
-|---|---|
-| `npm run dev` | 改了文件就重新打包，在 `http://127.0.0.1:5174` 给 NextTodo 的开发者模式用 |
-| `npm run build` | 检查类型，打出 `dist/plugin.zip` |
-| `npm run check` | 检查插件包；加上 `-- --strict` 时不合开发规范也算不过，社区列表就这样查 |
+1. `npm i -D @nexttodo/plugin@latest`，`npm run build`，`npm run check -- --strict`。
+2. 自查：`npx --yes --allow-git=root github:JunieXD/nexttodo-plugins check suibing06/nexttodo-weekly-review`。
+3. 改 `plugin.json` 版本，提交并推送；`git tag -a v1.0.0 -m "首个版本：周报生成、AI 复盘、历史归档"` 并推送 tag，GitHub Actions 自动发 Release 并附 `plugin.zip`。
+4. 向社区列表提 PR，只改 `plugins.json`，把自查给出的条目加到 `plugins` 最前面，`added` 填当天日期。

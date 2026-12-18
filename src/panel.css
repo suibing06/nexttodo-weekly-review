@@ -1,0 +1,4 @@
+#panel { width: 100%; }
+.fortune { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 8px 12px; border-radius: var(--nt-radius-small); background: var(--nt-surface-container); color: var(--nt-text); font: inherit; font-size: 14px; line-height: 1.45; }
+.fortune button { border: 0; background: transparent; color: var(--nt-primary); font: inherit; font-size: 13.5px; cursor: pointer; min-height: 44px; }
+.fortune .count { color: var(--nt-text-variant); font-size: 13.5px; }

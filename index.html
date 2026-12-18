@@ -1,10 +1,33 @@
 <!doctype html>
-<html>
+<html lang="zh">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
   </head>
   <body>
-    <main id="list"></main>
+    <main>
+      <header class="head">
+        <h1 id="title" class="sr-only"></h1>
+        <p id="subtitle" class="subtitle"></p>
+      </header>
+      <p id="scope-note" class="note" hidden></p>
+      <div class="toolbar">
+        <nt-button id="generate" variant="tonal"></nt-button>
+      </div>
+      <article class="card">
+        <pre id="report"></pre>
+        <textarea id="report-text" readonly aria-label="周报 Markdown"></textarea>
+        <p id="copy-status" class="status" role="status" aria-live="polite"></p>
+        <div class="copy-row">
+          <nt-button id="copy"></nt-button>
+          <span id="copy-hint" class="hint"></span>
+        </div>
+      </article>
+      <section class="history">
+        <h2 id="history-heading"></h2>
+        <div id="history-list"></div>
+      </section>
+    </main>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

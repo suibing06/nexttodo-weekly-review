@@ -1,45 +1,138 @@
-import type { Task } from "@nexttodo/plugin";
+// The report page: generate, copy and browse past weeks.
 import "./style.css";
+import { readConfig } from "./config.ts";
+import { generateReport, markdownFor } from "./report.ts";
+import { readHistory } from "./storage.ts";
+import { langOf, say } from "./text.ts";
+import type { WeeklyReport } from "./week.ts";
 
-const list = document.querySelector<HTMLElement>("#list")!;
+const $ = <T extends HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
+const generate = $<HTMLElement>("#generate");
+const copy = $<HTMLElement>("#copy");
+const report = $("#report");
+const reportText = $<HTMLTextAreaElement>("#report-text");
+const status = $("#scope-note");
+const copyStatus = $("#copy-status");
+const historyList = $("#history-list");
 
-/** Today on this device, `YYYY-MM-DD`, as tasks' due dates are written. */
-function today() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+let busy = false;
+
+function labels() {
+  const t = say();
+  document.documentElement.lang = nt.context.language;
+  $("#title").textContent = t.title;
+  $("#subtitle").textContent = t.subtitle;
+  generate.textContent = t.generate;
+  copy.textContent = t.copy;
+  $("#copy-hint").textContent = t.copyHint;
+  $("#history-heading").textContent = t.history;
 }
 
-/** Draws the tasks not done yet that are due today or earlier, the earliest first, as NextTodo's own rows. */
-async function draw() {
-  const { tasks } = await nt.data();
-  const due = tasks
-    .flatMap((task) => (task.status === "ready" || task.status === "waiting") && task.due && task.due.date <= today() ? [{ task, at: `${task.due.date} ${task.due.time ?? ""}` }] : [])
-    .sort((a, b) => a.at.localeCompare(b.at));
-  list.replaceChildren(...(due.length ? due.map(({ task }) => row(task)) : [empty()]));
-  drawAtMidnight();
+function show(reportValue: WeeklyReport, markdown: string) {
+  report.textContent = markdown;
+  reportText.value = markdown;
+  status.hidden = !reportValue.scopeLimited;
+  if (reportValue.scopeLimited) status.textContent = say().scopeNote;
 }
 
-/** Draws again at midnight: today moves on with no data changing, so no `data` comes. */
-let midnight = 0;
-function drawAtMidnight() {
-  const now = new Date();
-  clearTimeout(midnight);
-  midnight = setTimeout(() => void draw(), new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime());
+async function refreshHistory() {
+  const items = await readHistory();
+  const t = say();
+  historyList.replaceChildren(
+    ...items.map((item) => {
+      const row = document.createElement("div");
+      row.className = "history-item";
+      const name = document.createElement("span");
+      name.textContent = item.label;
+      const view = document.createElement("button");
+      view.type = "button";
+      view.textContent = item.key;
+      view.addEventListener("click", () => void viewHistory(item));
+      const again = document.createElement("button");
+      again.type = "button";
+      again.textContent = t.regenerate;
+      again.addEventListener("click", () => void regenerate(item));
+      row.append(name, view, again);
+      return row;
+    }),
+  );
+  if (!items.length) historyList.textContent = t.noHistory;
 }
 
-function row(task: Task) {
-  const row = document.createElement("nt-task");
-  row.setAttribute("task", task.id);
-  return row;
+async function viewHistory(item: WeeklyReport) {
+  show(item, await markdownFor(item));
 }
 
-function empty() {
-  const empty = document.createElement("nt-empty");
-  empty.setAttribute("icon", "circle-check");
-  empty.textContent = nt.context.language === "zh" ? "今天没有要截止的事项" : "Nothing due today";
-  return empty;
+async function regenerate(item: WeeklyReport) {
+  if (busy) return;
+  busy = true;
+  const t = say();
+  generate.textContent = t.generating;
+  try {
+    const [y, m, d] = item.startKey.split("-").map(Number);
+    const result = await generateReport(await readConfig(), langOf(), new Date(y, m - 1, d, 12));
+    show(result.report, result.markdown);
+    if (!result.saved) await nt.ui.toast(`${t.saveFailed}${result.saveError ? `（${result.saveError}）` : ""}`);
+    if (result.report.aiError) await nt.ui.toast(result.report.aiError);
+    await refreshHistory();
+  } catch (error) {
+    await nt.ui.toast(error instanceof Error ? error.message : String(error));
+  } finally {
+    busy = false;
+    generate.textContent = t.generate;
+  }
 }
 
-nt.on("data", () => void draw());
-nt.on("context", () => void draw());
-void draw();
+generate.addEventListener("click", () => {
+  if (busy) return;
+  busy = true;
+  const t = say();
+  generate.textContent = t.generating;
+  void (async () => {
+    try {
+      const result = await generateReport(await readConfig(), langOf());
+      show(result.report, result.markdown);
+      if (!result.saved) await nt.ui.toast(`${t.saveFailed}${result.saveError ? `（${result.saveError}）` : ""}`);
+      if (result.report.aiError) await nt.ui.toast(result.report.aiError);
+      await refreshHistory();
+    } catch (error) {
+      await nt.ui.toast(error instanceof Error ? error.message : String(error));
+    } finally {
+      busy = false;
+      generate.textContent = t.generate;
+    }
+  })();
+});
+
+copy.addEventListener("click", () => {
+  const text = reportText.value;
+  const device = nt.device;
+  if (device && typeof device.copy === "function") {
+    void device
+      .copy(text)
+      .then(() => {
+        copyStatus.textContent = say().copied;
+      })
+      .catch(() => selectText());
+    return;
+  }
+  selectText();
+});
+
+function selectText() {
+  reportText.focus();
+  try {
+    reportText.setSelectionRange(0, reportText.value.length);
+  } catch {
+    // Some embedded views don't allow selection; focus is still enough to copy manually.
+  }
+}
+
+labels();
+void refreshHistory();
+void (async () => {
+  // Show this week's saved report immediately when it exists; never auto-call AI on page load.
+  const items = await readHistory();
+  if (items.length) await viewHistory(items[0]);
+})();
+nt.on("context", () => labels());
