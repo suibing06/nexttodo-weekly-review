@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { normalizeConfig, defaultConfig } from "../src/config.ts";
-import { expireWeeks, weekInfo, buildReport, markdownReport, type ReportConfig, type ReportSource } from "../src/week.ts";
+import { cardSummary, expireWeeks, mergeLines, needsFolderLabel, plainTitle, spanText, weekInfo, buildReport, markdownReport, type ReportConfig, type ReportSource } from "../src/week.ts";
 
 const baseConfig = (over: Partial<ReportConfig> = {}): ReportConfig => ({ ...defaultConfig(), ...over });
 const source = (over: Partial<ReportSource> = {}): ReportSource => ({
@@ -50,7 +50,7 @@ describe("report data", () => {
     { id: "t5", title: "下周才建", folder_id: "f1", done_at: null, dropped: false, due: null, created_at: Date.parse("2026-12-22T12:00:00") },
   ];
 
-  test("completions include deleted tasks and group by folder name", () => {
+  test("deleted completion records are not counted; remaining ones group by folder", () => {
     const w = weekInfo(at("2026-12-18"));
     const r = buildReport(
       source({
@@ -72,7 +72,6 @@ describe("report data", () => {
     assert.deepEqual(r.completed.map((x) => [x.folder, x.title, x.date]), [
       ["课程", "完成小组作业初稿", "2026-12-15"],
       ["生活", "取快递", "2026-12-16"],
-      ["未分类", "已删除的事项", "2026-12-17"],
     ]);
   });
 
@@ -119,6 +118,55 @@ describe("report data", () => {
 
   test("retention keeps the newest weeks only", () => {
     assert.deepEqual(expireWeeks(["2026-W49", "2026-W50", "2026-W51", "bad"], 2), ["2026-W49"]);
+  });
+});
+
+describe("the readable card", () => {
+  test("repeated chores merge into one line with count and date span", () => {
+    const rows = [
+      { folder: "未分类", title: "清游戏日常（上午）", date: "2026-12-14" },
+      { folder: "未分类", title: "清游戏日常（下午）", date: "2026-12-15" },
+      { folder: "未分类", title: "清游戏日常（上午）", date: "2026-12-17" },
+    ];
+    const merged = mergeLines(rows);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].title, "清游戏日常");
+    assert.equal(merged[0].count, 3);
+    assert.equal(spanText(merged[0]), "12/14–12/17");
+    assert.equal(plainTitle("做错题（复习）"), "做错题");
+  });
+
+  test("folder names are hidden when everything is uncategorized", () => {
+    assert.equal(needsFolderLabel([{ folder: "未分类", title: "a" }, { folder: "未分类", title: "b" }]), false);
+    assert.equal(needsFolderLabel([{ folder: "未分类", title: "a" }, { folder: "课程", title: "b" }]), true);
+  });
+
+  test("the first screen has human sentences and three numbers, no symbols", () => {
+    const w = weekInfo(at("2026-12-18"));
+    const r = buildReport(
+      source({
+        tasks: [{ id: "t3", title: "取快递", folder_id: "f2", done_at: 1, dropped: false, due: null, created_at: 1 }],
+        folders: [{ id: "f2", name: "生活", parent_id: null }],
+        completions: [
+          { task_id: "t3", done: "2026-12-16" },
+          { task_id: "t3", done: "2026-12-15" },
+          { task_id: "gone", done: "2026-12-17", deleted: true },
+        ],
+      }),
+      w,
+      baseConfig(),
+      null,
+      null,
+      at("2026-12-18"),
+    );
+    const card = cardSummary(r);
+    assert.equal(card.completed, 2);
+    assert.equal(card.overdue, 0);
+    assert.ok(card.headline.includes("取快递"));
+    for (const text of [card.headline, card.good, card.next]) {
+      assert.ok(!/[#\-【】]/.test(text), `no markdown symbols in ${text}`);
+      assert.ok(!/nt\.|API|Markdown|字段|规则|成功/.test(text), `no technical words in ${text}`);
+    }
   });
 });
 

@@ -6,23 +6,42 @@
   </head>
   <body>
     <main>
-      <header class="head">
-        <h1 id="title" class="sr-only"></h1>
-        <p id="subtitle" class="subtitle"></p>
-      </header>
-      <p id="scope-note" class="note" hidden></p>
-      <div class="toolbar">
-        <nt-button id="generate" variant="tonal"></nt-button>
-      </div>
-      <article class="card">
-        <pre id="report"></pre>
-        <textarea id="report-text" readonly aria-label="周报 Markdown"></textarea>
-        <p id="copy-status" class="status" role="status" aria-live="polite"></p>
-        <div class="copy-row">
-          <nt-button id="copy"></nt-button>
-          <span id="copy-hint" class="hint"></span>
+      <h1 id="title" class="sr-only"></h1>
+
+      <section class="hero">
+        <div class="toolbar"><nt-button id="generate" variant="tonal"></nt-button></div>
+        <p id="headline" class="headline"></p>
+        <div class="metrics">
+          <div class="metric"><strong id="done-count">0</strong><span id="done-label"></span></div>
+          <div class="metric"><strong id="active-count">0</strong><span id="active-label"></span></div>
+          <div class="metric"><strong id="overdue-count">0</strong><span id="overdue-label"></span></div>
         </div>
-      </article>
+        <div class="prose">
+          <h2 id="good-heading"></h2>
+          <p id="good-text"></p>
+          <h2 id="next-heading"></h2>
+          <p id="next-text"></p>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 id="completed-heading"></h2>
+        <div id="completed-list"></div>
+        <button id="show-all" type="button" class="more"></button>
+      </section>
+
+      <section class="card">
+        <h2 id="active-heading"></h2>
+        <div id="active-list"></div>
+        <button id="show-rest" type="button" class="more"></button>
+      </section>
+
+      <section class="copy-row">
+        <nt-button id="copy" variant="tonal"></nt-button>
+        <p id="copy-status" class="status" role="status" aria-live="polite"></p>
+        <textarea id="report-text" readonly aria-label="周报文本"></textarea>
+      </section>
+
       <section class="history">
         <h2 id="history-heading"></h2>
         <div id="history-list"></div>

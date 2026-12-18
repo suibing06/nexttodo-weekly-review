@@ -1,5 +1,5 @@
-// Read-only card at the top of Next. A tap tries to open the plugin page; if this client
-// doesn't support opening a page from a panel, it shows a toast instead.
+// Read-only card at the top of Next: this week's completion count. The host has no API to
+// open a plugin page from a panel, so this card is display-only — no tap, no toast.
 import "./panel.css";
 import { currentWeekReport } from "./report.ts";
 import { say } from "./text.ts";
@@ -17,15 +17,7 @@ async function draw() {
   const label = document.createElement("span");
   const count = report ? `${report.completed.length} / ${report.completed.length + report.active.length}` : "—";
   label.textContent = `${t.panelLabel} ${count} 项`;
-  const open = document.createElement("button");
-  open.type = "button";
-  open.textContent = t.panelOpen;
-  open.addEventListener("click", () => {
-    void nt.ui
-      .open(nt.context.plugin)
-      .catch(() => void nt.ui.toast(t.panelOpen));
-  });
-  row.append(label, open);
+  row.append(label);
   box.replaceChildren(row);
 }
 

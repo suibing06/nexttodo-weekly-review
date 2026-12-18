@@ -8,6 +8,15 @@ export type Text = {
   copy: string;
   copied: string;
   copyHint: string;
+  goodHeading: string;
+  nextHeading: string;
+  completedHeading: string;
+  activeHeading: string;
+  showAll: (n: number) => string;
+  moreActive: (n: number) => string;
+  metricDone: string;
+  metricActive: string;
+  metricOverdue: string;
   scopeNote: string;
   history: string;
   noHistory: string;
@@ -45,9 +54,18 @@ const ZH: Text = {
   subtitle: "把一周的任务记录整理成可复制的 Markdown 周报",
   generate: "生成本周周报",
   generating: "正在生成…",
-  copy: "复制周报",
+  copy: "复制周报文本",
   copied: "已复制",
-  copyHint: "也可以选中下面的文字手动复制",
+  copyHint: "",
+  goodHeading: "做得怎么样",
+  nextHeading: "下周该注意什么",
+  completedHeading: "本周完成",
+  activeHeading: "接下来要做",
+  showAll: (n: number) => `查看全部 ${n} 项`,
+  moreActive: (n: number) => `另有 ${n} 项进行中`,
+  metricDone: "本周完成",
+  metricActive: "进行中",
+  metricOverdue: "逾期",
   scopeNote: "当前仅统计所选文件夹，数据可能不完整",
   history: "历史周报",
   noHistory: "还没有历史周报",
@@ -85,9 +103,18 @@ const EN: Text = {
   subtitle: "Turn a week of task history into a copy-ready Markdown report",
   generate: "Generate this week's report",
   generating: "Generating…",
-  copy: "Copy report",
+  copy: "Copy report text",
   copied: "Copied",
-  copyHint: "You can also select the text below and copy it manually",
+  copyHint: "",
+  goodHeading: "How it went",
+  nextHeading: "What to watch next week",
+  completedHeading: "Done this week",
+  activeHeading: "Still in progress",
+  showAll: (n: number) => `View all ${n} items`,
+  moreActive: (n: number) => `${n} more in progress`,
+  metricDone: "Done",
+  metricActive: "In progress",
+  metricOverdue: "Overdue",
   scopeNote: "Only the selected folders are included; data may be incomplete",
   history: "Past reports",
   noHistory: "No past reports yet",

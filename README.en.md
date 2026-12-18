@@ -2,22 +2,22 @@
 
 [简体中文](README.md)
 
-Turn a week of task history into a copy-ready Markdown review: completed, in-progress and next-week tasks are grouped by folder automatically, with an optional AI recap grounded in your own data. The default is offline — no AI call, no network — and everything comes from your own NextTodo.
+Turn a week of task history into a readable weekly review: one-line summary, three numbers and two short paragraphs in plain language, with repeated chores merged into one line and a copyable Markdown text for sharing. Offline by default — no AI call, no network — and everything comes from your own NextTodo.
 
 | Report page | Card at the top of Next |
 | :---: | :---: |
-| ![The report page with Markdown preview and history](screenshots/01-report.jpg) | ![This week's completion card at the top of Next](screenshots/02-panel.jpg) |
+| ![The report page: summary, three numbers, two paragraphs and merged items](screenshots/01-report.jpg) | ![This week's completion card at the top of Next](screenshots/02-panel.jpg) |
 
 Both are real NextTodo screens. The English UI translates labels only; the report's wording follows the tone setting.
 
 ## Features
 
-- **One click**: generate a four-section Markdown report — completed this week, in progress, next week, and review. Completion records include tasks finished this week, including records of tasks that were since deleted.
+- **One click**: generate a readable card — a one-line summary, three numbers (done / in progress / overdue), and two plain-language paragraphs ("How it went" and "What to watch next week"). Repeated chores merge into one line with a count and date span. Deleted completion records are not counted, per the official API.
 - **Grouping and scope**: grouped by folder name; tasks without a folder go to "Uncategorized". Weeks start on Monday by default and can start on Sunday. Scope can be all tasks or one folder (with subfolders); when limited, a note says the data may be incomplete.
-- **AI recap (optional, off by default)**: one `nt.ai.complete()` call asks for `summary / highlights / risks / next_focus` JSON and renders it in section four. When on, task titles and dates are sent to the AI provider configured in NextTodo and billed by that provider. Rate limits or failures show a toast and keep the plain template.
+- **AI recap (optional, off by default)**: one `nt.ai.complete()` call asks for `summary / highlights / risks / next_focus` JSON for the recap part of the report text. When on, task titles and dates are sent to the AI provider configured in NextTodo and billed by that provider. Rate limits or failures show a toast and keep the plain template.
 - **Copy and archive**: copies with `nt.device.copy` when available, otherwise selects a read-only textarea. Each week's structured summary is saved under `nt.storage` (`report:2026-W51`), about 2–5 KB; 12 weeks are kept by default, configurable to 4 / 12 / 24, older weeks are dropped.
 - **History**: past reports are listed on the page and can be viewed or regenerated from that week's dates.
-- **Card at the top of Next**: read-only "Done this week 12 / 18". Tapping it tries to open the plugin page; clients that cannot open a page from a panel show a hint instead.
+- **Card at the top of Next**: read-only "Done this week 12 / 18", not tappable (the platform has no API to open a plugin page from a panel).
 - **Friday reminder (optional, off by default)**: the background schedules one generation and notification at 18:00 on Friday; the switch is disabled where notifications are unsupported. Closing the app skips a missed run, so the page can still generate on demand.
 
 ## Settings

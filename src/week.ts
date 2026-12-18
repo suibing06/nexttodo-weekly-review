@@ -141,6 +141,9 @@ export function buildReport(
 
   const completed: ReportLine[] = [];
   for (const c of source.completions) {
+    // Deleted completion records are kept by the host so the next occurrence keeps its number;
+    // they are not counted as finished work (official API semantics).
+    if (c.deleted === true) continue;
     if (c.done < info.startKey || c.done >= info.endKey) continue;
     const t = tasks.get(c.task_id);
     if (t && !inScope(t, scope)) continue;
@@ -242,4 +245,109 @@ export function markdownReport(r: WeeklyReport, tone: Tone = "formal"): string {
 export function expireWeeks(keys: string[], keep: number): string[] {
   const weekKeys = keys.filter((k) => /^\d{4}-W\d{2}$/.test(k)).sort().reverse();
   return weekKeys.slice(keep);
+}
+
+// ---------------------------------------------------------------------------
+// Human-facing card data. No Markdown symbols, no field names, no API words.
+// ---------------------------------------------------------------------------
+
+export type MergedLine = {
+  title: string;
+  count: number;
+  first: string;
+  last: string;
+  folders: string[];
+  overdueDays: number;
+};
+
+/** Drops trailing qualifiers such as （上午）/（下午） so repeated chores become one line. */
+export const plainTitle = (title: string): string =>
+  title.replace(/[（(][^）)]*[）)]\s*$/g, "").trim() || title;
+
+/** Groups identical things together, keeping the date span and how often they happened. */
+export function mergeLines(lines: readonly ReportLine[]): MergedLine[] {
+  const map = new Map<string, MergedLine>();
+  for (const line of lines) {
+    const title = plainTitle(line.title);
+    const found = map.get(title);
+    if (!found) {
+      map.set(title, {
+        title,
+        count: 1,
+        first: line.date ?? "",
+        last: line.date ?? "",
+        folders: line.folder && line.folder !== "未分类" ? [line.folder] : [],
+        overdueDays: line.overdueDays ?? 0,
+      });
+      continue;
+    }
+    found.count += 1;
+    if (line.date && (!found.first || line.date < found.first)) found.first = line.date;
+    if (line.date && (!found.last || line.date > found.last)) found.last = line.date;
+    if (line.folder && line.folder !== "未分类" && !found.folders.includes(line.folder)) found.folders.push(line.folder);
+    found.overdueDays = Math.max(found.overdueDays, line.overdueDays ?? 0);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
+}
+
+export function spanText(line: MergedLine): string {
+  if (!line.first) return "";
+  return line.first === line.last ? short(line.first) : `${short(line.first)}–${short(line.last)}`;
+}
+
+/** Folder names are noise when everything lives in one place. */
+export function needsFolderLabel(lines: readonly ReportLine[]): boolean {
+  return new Set(lines.map((l) => l.folder)).size > 1;
+}
+
+export type CardSummary = {
+  headline: string;
+  good: string;
+  next: string;
+  completed: number;
+  active: number;
+  overdue: number;
+  urgent: MergedLine[];
+  quiet: MergedLine[];
+  quietCount: number;
+};
+
+/** Turns the structured week into three short, human sentences. */
+export function cardSummary(report: WeeklyReport): CardSummary {
+  const completed = report.completed.length;
+  const active = report.active.length;
+  const today = dateKey(new Date(report.generatedAt));
+  const overdue = report.active.filter((l) => (l.overdueDays ?? 0) > 0).length;
+  const urgent = report.active
+    .filter((l) => {
+      if (!l.date) return false;
+      const due = l.overdueDays ?? 0;
+      return due > 0 || (l.date >= today && daysBetween(today, l.date) <= 3);
+    })
+    .sort((a, b) => (b.overdueDays ?? 0) - (a.overdueDays ?? 0) || (a.date ?? "").localeCompare(b.date ?? ""));
+  const mergedDone = mergeLines(report.completed);
+  const top = mergedDone[0];
+  const second = mergedDone[1];
+  const urgentMerged = mergeLines(urgent);
+  const quietCount = active - urgent.length;
+
+  const headline = top
+    ? overdue > 0
+      ? `这周主要花在「${top.title}」上，节奏还在，但有几件事一直没收口。`
+      : `这周主要花在「${top.title}」上，事情推进得比较顺。`
+    : "这周记录不多，先把眼前几件事理顺就好。";
+
+  const good = top
+    ? `本周完成 ${completed} 项，其中「${top.title}」做了 ${top.count} 次，是最花时间的一块。${second ? `「${second.title}」也一直没落下。` : ""}整体没有卡住，事情是一件件往前走的。`
+    : "这周没有留下多少完成记录，可能是事情都还压在进行中。先把最要紧的那件做完，节奏就会回来。";
+
+  const focus = urgentMerged[0]?.title ?? top?.title ?? "手头最近的一件事";
+  const next = [
+    `下周先把逾期的 ${overdue} 件和快到期的几件处理掉，别让它们继续占着心思。`,
+    `「${focus}」如果还要接着做，最好提前留出一段固定时间。`,
+    quietCount > 0 ? `另外还有 ${quietCount} 项在做，不必一次全铺开，挑两件最紧的先排进去。` : "其余的事按自己的节奏走就好。",
+  ].join("");
+
+  const quietMerged = mergeLines(report.active.filter((l) => !urgent.includes(l)));
+  return { headline, good, next, completed, active, overdue, urgent: urgentMerged, quiet: quietMerged, quietCount };
 }
