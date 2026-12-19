@@ -1,6 +1,7 @@
 // Settings: week start, scope, tone, optional AI, optional reminder, retention.
 import "./settings.css";
 import { readConfig, writeConfig } from "./config.ts";
+import { ALL_SCOPE, folderIdToScopeValue, scopeChoices, scopeValueToFolderId, type ScopeFolder } from "./scope.ts";
 import { say } from "./text.ts";
 import type { ReportConfig } from "./week.ts";
 
@@ -27,18 +28,18 @@ function options(t: ReturnType<typeof say>) {
   keep.replaceChildren(new Option("4", "4"), new Option("12", "12"), new Option("24", "24"));
 }
 
-async function scopeOptions() {
+async function scopeOptions(selectedId: string | null) {
   const t = say();
-  const current = scope.value;
-  const items = [new Option(t.allTasks, "")];
+  let folders: ScopeFolder[] = [];
   try {
-    const { folders } = await nt.data();
-    for (const folder of folders) items.push(new Option(folder.name, folder.id));
+    folders = ((await nt.data()).folders ?? []) as ScopeFolder[];
   } catch {
     // Scope stays usable with just "all tasks" when data is unavailable.
   }
-  scope.replaceChildren(...items);
-  scope.value = current || "";
+  const choices = scopeChoices(folders, t.allTasks, selectedId);
+  scope.replaceChildren(...choices.map((c) => new Option(c.label, c.value)));
+  // A folder that was deleted meanwhile falls back to "all tasks".
+  scope.value = choices.some((c) => c.value === folderIdToScopeValue(selectedId)) ? folderIdToScopeValue(selectedId) : ALL_SCOPE;
 }
 
 function render() {
@@ -59,7 +60,8 @@ function render() {
   $("#ai-note").textContent = t.aiNote;
   save.textContent = t.save;
   weekStart.value = c.weekStart;
-  scope.value = c.scopeFolderId ?? "";
+  const scopeValue = folderIdToScopeValue(c.scopeFolderId);
+  scope.value = [...scope.querySelectorAll("option")].some((o) => o.value === scopeValue) ? scopeValue : ALL_SCOPE;
   tone.value = c.tone;
   keep.value = String(c.keepWeeks);
   aiSwitch.checked = c.aiEnabled;
@@ -71,7 +73,7 @@ save.addEventListener("click", () => {
   void (async () => {
     const next: ReportConfig = {
       weekStart: weekStart.value === "sunday" ? "sunday" : "monday",
-      scopeFolderId: scope.value || null,
+      scopeFolderId: scopeValueToFolderId(scope.value),
       tone: tone.value === "concise" || tone.value === "casual" ? tone.value : "formal",
       aiEnabled: aiSwitch.checked,
       autoReminder: nt.context.can.notify && reminderSwitch.checked,
@@ -89,7 +91,7 @@ save.addEventListener("click", () => {
 
 void (async () => {
   config = await readConfig();
-  await scopeOptions();
+  await scopeOptions(config.scopeFolderId);
   render();
 })();
 nt.on("context", () => {
