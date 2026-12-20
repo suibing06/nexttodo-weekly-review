@@ -1,0 +1,78 @@
+// Report page: generate a card, copy Markdown, view history, regenerate, and show the card text.
+import { open, reporter } from "./smoke.mjs";
+
+const { check, done } = reporter();
+
+{
+  const { browser, page, errors } = await open("index");
+  check("report page renders without page errors", errors.length === 0, errors.join(" | "));
+  check("history list is pre-populated from storage", (await page.locator(".history-item").count()) >= 1);
+  check("in-progress card is hidden by default", (await page.locator("#active-card").isVisible()) === false);
+  const nextHeading = (await page.locator("#next-todo-heading").textContent()) || "";
+  check("next-todo card is titled", nextHeading.length > 0, nextHeading);
+
+  // Generate this week's report.
+  await page.locator("#generate").click();
+  await page.waitForTimeout(450);
+  const headline = (await page.locator("#headline").textContent()) || "";
+  check("generate fills a non-empty headline", headline.length > 0, headline);
+  const doneCount = (await page.locator("#done-count").textContent()) || "0";
+  check("completed metric is counted", Number(doneCount) >= 2, doneCount);
+  const md = await page.locator("#report-text").inputValue();
+  check("Markdown text has all four sections", ["# 周报", "一、", "二、", "三、", "四、"].every((s) => md.includes(s)), md.slice(0, 120));
+
+  // Next-week section must not list the completed or dropped tasks (bug 3).
+  const third = md.split("## 三、")[1]?.split("## 四、")[0] || "";
+  check("next-week section excludes completed/dropped tasks", !third.includes("已完成但下周截止") && !third.includes("已删但下周截止"), third.slice(0, 160));
+
+  // The on-page "下周待办" card lists next week's tasks (report.next), and stays visible.
+  check("next-todo card is visible with a next-week task", (await page.locator("#next-todo-card").isVisible()) && (await page.locator("#next-todo-list").textContent()).includes("复习考试"), (await page.locator("#next-todo-list").textContent()) || "");
+
+  // Copy writes the same text to the device clipboard.
+  await page.locator("#copy").click();
+  await page.waitForTimeout(120);
+  check("copy sends the report text to the device", (await page.evaluate(() => window.__copied || "")) === md);
+
+  // History view and regenerate both work without errors.
+  const regenButtons = page.locator(".history-item button", { hasText: /重新生成/ });
+  await regenButtons.first().click();
+  await page.waitForTimeout(450);
+  check("regenerate from history keeps the page error-free", errors.length === 0, errors.join(" | "));
+  check("generate stored a report this week", (await page.evaluate(() => Object.keys(window.__store).filter((k) => k.startsWith("report:")))).length >= 2);
+
+  await browser.close();
+}
+
+{
+  // With the setting on, the in-progress card shows again and the next-todo card stays.
+  const { browser, page, errors } = await open("index", "showactive=1");
+  await page.locator("#generate").click();
+  await page.waitForTimeout(400);
+  check("in-progress card shows when the setting is on", (await page.locator("#active-card").isVisible()) === true);
+  check("next-todo card still shows when in-progress is on", (await page.locator("#next-todo-card").isVisible()) === true);
+  check("toggled page renders without errors", errors.length === 0, errors.join(" | "));
+  await browser.close();
+}
+
+{
+  // English interface: card copy is English too (after the language improvement).
+  const { browser, page, errors } = await open("index", "lang=en");
+  await page.locator("#generate").click();
+  await page.waitForTimeout(450);
+  const good = (await page.locator("#good-text").textContent()) || "";
+  check("English card headline text is English", /Done|This week|week|record/i.test(good), good);
+  check("English report page renders without errors", errors.length === 0, errors.join(" | "));
+  await browser.close();
+}
+
+{
+  // Empty data still produces a complete template with no crash.
+  const { browser, page, errors } = await open("index", "empty=1");
+  await page.locator("#generate").click();
+  await page.waitForTimeout(400);
+  check("empty data still generates a full template", ((await page.locator("#report-text").inputValue()) || "").includes("暂无记录"));
+  check("empty data page renders without errors", errors.length === 0, errors.join(" | "));
+  await browser.close();
+}
+
+process.exit(done() ? 1 : 0);

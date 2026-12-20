@@ -9,6 +9,7 @@ import {
   mergeLines,
   needsFolderLabel,
   spanText,
+  weekInfoFromReport,
   type CardSummary,
   type MergedLine,
   type WeeklyReport,
@@ -20,6 +21,9 @@ const copy = $<HTMLElement>("#copy");
 const copyStatus = $("#copy-status");
 const reportText = $<HTMLTextAreaElement>("#report-text");
 const completedList = $("#completed-list");
+const nextTodoList = $("#next-todo-list");
+const nextTodoCard = $("#next-todo-card");
+const activeCard = $("#active-card");
 const activeList = $("#active-list");
 const showAll = $<HTMLButtonElement>("#show-all");
 const showRest = $<HTMLButtonElement>("#show-rest");
@@ -29,6 +33,7 @@ let current: WeeklyReport | null = null;
 let summary: CardSummary | null = null;
 let allDone = false;
 let allActive = false;
+let showActive = false;
 
 function labels() {
   const t = say();
@@ -39,6 +44,7 @@ function labels() {
   $("#good-heading").textContent = t.goodHeading;
   $("#next-heading").textContent = t.nextHeading;
   $("#completed-heading").textContent = t.completedHeading;
+  $("#next-todo-heading").textContent = t.nextTodoHeading;
   $("#active-heading").textContent = t.activeHeading;
   $("#done-label").textContent = t.metricDone;
   $("#active-label").textContent = t.metricActive;
@@ -98,6 +104,13 @@ function renderCard() {
   showAll.hidden = doneMerged.length <= 5;
   showAll.textContent = t.showAll(current.completed.length);
 
+  // Next week's tasks are always shown, right under "done this week".
+  const nextMerged = mergeLines(current.next);
+  renderRows(nextTodoList, nextMerged, needsFolderLabel(current.next), "active", t);
+  nextTodoCard.hidden = nextMerged.length === 0;
+
+  // The in-progress card is opt-in (off by default); the three numbers still include it.
+  activeCard.hidden = !showActive;
   const activeShowFolders = needsFolderLabel(current.active);
   const urgent = summary.urgent;
   const activeShown = allActive ? [...urgent, ...summary.quiet] : urgent;
@@ -108,12 +121,12 @@ function renderCard() {
 
 function show(reportValue: WeeklyReport, markdown: string) {
   current = reportValue;
-  summary = cardSummary(reportValue);
+  summary = cardSummary(reportValue, langOf());
   reportText.value = markdown;
   renderCard();
 }
 
-async function refreshHistory() {
+async function refreshHistory(): Promise<WeeklyReport[]> {
   const items = await readHistory();
   const t = say();
   $("#history-list").replaceChildren(
@@ -135,19 +148,22 @@ async function refreshHistory() {
     }),
   );
   if (!items.length) $("#history-list").textContent = t.noHistory;
+  return items;
 }
 
 async function viewHistory(item: WeeklyReport) {
   show(item, await markdownFor(item));
 }
 
-async function runGenerate(date?: Date) {
+async function runGenerate(date?: Date, range?: Parameters<typeof generateReport>[3]) {
   if (busy) return;
   busy = true;
   const t = say();
   generate.textContent = t.generating;
   try {
-    const result = await generateReport(await readConfig(), langOf(), date);
+    const config = await readConfig();
+    showActive = config.showActive;
+    const result = await generateReport(config, langOf(), date, range);
     show(result.report, result.markdown);
     if (!result.saved) await nt.ui.toast(t.saveFailed);
     await refreshHistory();
@@ -161,7 +177,9 @@ async function runGenerate(date?: Date) {
 
 async function regenerate(item: WeeklyReport) {
   const [y, m, d] = item.startKey.split("-").map(Number);
-  await runGenerate(new Date(y, m - 1, d, 12));
+  // Use the stored range verbatim: re-deriving it from a date shifts the week when
+  // the configured first day changed since the report was generated.
+  await runGenerate(new Date(y, m - 1, d, 12), weekInfoFromReport(item));
 }
 
 generate.addEventListener("click", () => void runGenerate());
@@ -199,9 +217,15 @@ function selectText() {
 }
 
 labels();
-void refreshHistory();
 void (async () => {
-  const items = await readHistory();
+  showActive = (await readConfig()).showActive;
+  const items = await refreshHistory();
   if (items.length) await viewHistory(items[0]);
 })();
-nt.on("context", () => labels());
+nt.on("context", () => {
+  labels();
+  void (async () => {
+    showActive = (await readConfig()).showActive;
+    renderCard();
+  })();
+});

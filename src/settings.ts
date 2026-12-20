@@ -15,6 +15,7 @@ const tone = $<NtSelect>("#tone");
 const keep = $<NtSelect>("#keep");
 const aiSwitch = $<NtSwitch>("#ai");
 const reminderSwitch = $<NtSwitch>("#reminder");
+const showActiveSwitch = $<NtSwitch>("#show-active");
 const save = $<HTMLElement>("#save");
 
 let config: ReportConfig | null = null;
@@ -57,6 +58,8 @@ function render() {
   $("#ai-sub").textContent = t.aiSwitchSub;
   $("#reminder-label").textContent = t.reminder;
   $("#reminder-sub").textContent = nt.context.can.notify ? t.reminderSub : t.reminderUnsupported;
+  $("#show-active-label").textContent = t.showActive;
+  $("#show-active-sub").textContent = t.showActiveSub;
   $("#ai-note").textContent = t.aiNote;
   save.textContent = t.save;
   weekStart.value = c.weekStart;
@@ -66,6 +69,7 @@ function render() {
   keep.value = String(c.keepWeeks);
   aiSwitch.checked = c.aiEnabled;
   reminderSwitch.checked = c.autoReminder;
+  showActiveSwitch.checked = c.showActive;
   reminderSwitch.toggleAttribute("disabled", !nt.context.can.notify);
 }
 
@@ -77,6 +81,7 @@ save.addEventListener("click", () => {
       tone: tone.value === "concise" || tone.value === "casual" ? tone.value : "formal",
       aiEnabled: aiSwitch.checked,
       autoReminder: nt.context.can.notify && reminderSwitch.checked,
+      showActive: showActiveSwitch.checked,
       keepWeeks: keep.value === "4" ? 4 : keep.value === "24" ? 24 : 12,
     };
     try {

@@ -11,6 +11,7 @@ export type Text = {
   goodHeading: string;
   nextHeading: string;
   completedHeading: string;
+  nextTodoHeading: string;
   activeHeading: string;
   showAll: (n: number) => string;
   moreActive: (n: number) => string;
@@ -25,6 +26,7 @@ export type Text = {
   saved: string;
   saveFailed: string;
   panelLabel: string;
+  panelCount: (count: string) => string;
   panelOpen: string;
   settingsTitle: string;
   weekStart: string;
@@ -44,6 +46,8 @@ export type Text = {
   reminder: string;
   reminderSub: string;
   reminderUnsupported: string;
+  showActive: string;
+  showActiveSub: string;
   keep: string;
   keepSub: string;
   save: string;
@@ -60,6 +64,7 @@ const ZH: Text = {
   goodHeading: "做得怎么样",
   nextHeading: "下周该注意什么",
   completedHeading: "本周完成",
+  nextTodoHeading: "下周待办",
   activeHeading: "接下来要做",
   showAll: (n: number) => `查看全部 ${n} 项`,
   moreActive: (n: number) => `另有 ${n} 项进行中`,
@@ -74,6 +79,7 @@ const ZH: Text = {
   saved: "已保存",
   saveFailed: "已生成但未能保存历史",
   panelLabel: "本周已完成",
+  panelCount: (count: string) => `本周已完成 ${count} 项`,
   panelOpen: "打开复盘周报",
   settingsTitle: "复盘周报设置",
   weekStart: "周起始日",
@@ -93,6 +99,8 @@ const ZH: Text = {
   reminder: "每周五提醒",
   reminderSub: "周五 18:00 生成并通知；网页端不可用",
   reminderUnsupported: "当前设备不支持通知，已禁用",
+  showActive: "显示「接下来要做」",
+  showActiveSub: "在周报里显示本周未完成事项，默认关闭",
   keep: "历史保留周数",
   keepSub: "超出后按周次淘汰",
   save: "保存",
@@ -109,6 +117,7 @@ const EN: Text = {
   goodHeading: "How it went",
   nextHeading: "What to watch next week",
   completedHeading: "Done this week",
+  nextTodoHeading: "To do next week",
   activeHeading: "Still in progress",
   showAll: (n: number) => `View all ${n} items`,
   moreActive: (n: number) => `${n} more in progress`,
@@ -123,6 +132,7 @@ const EN: Text = {
   saved: "Saved",
   saveFailed: "Report generated but history could not be saved",
   panelLabel: "Done this week",
+  panelCount: (count: string) => `Done this week ${count} items`,
   panelOpen: "Open Weekly Review",
   settingsTitle: "Weekly Review settings",
   weekStart: "Week starts on",
@@ -142,6 +152,8 @@ const EN: Text = {
   reminder: "Friday reminder",
   reminderSub: "Generate and notify at 18:00 on Friday; unavailable on the web",
   reminderUnsupported: "Notifications are unavailable here; disabled",
+  showActive: "Show \"Still in progress\"",
+  showActiveSub: "Show unfinished tasks from this week in the report; off by default",
   keep: "Weeks to keep",
   keepSub: "Older weeks are dropped",
   save: "Save",

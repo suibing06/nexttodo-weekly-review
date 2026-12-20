@@ -8,11 +8,13 @@ Turn a week of task history into a readable weekly review: one-line summary, thr
 | :---: | :---: |
 | ![The report page: summary, three numbers, two paragraphs and merged items](screenshots/01-report.jpg) | ![This week's completion card at the top of Next](screenshots/02-panel.jpg) |
 
-Both are real NextTodo screens. The English UI translates labels only; the report's wording follows the tone setting.
+Both are real NextTodo screens. Interface labels and the review copy on the card follow the interface language; task titles stay exactly as you wrote them.
 
 ## Features
 
 - **One click**: generate a readable card — a one-line summary, three numbers (done / in progress / overdue), and two plain-language paragraphs ("How it went" and "What to watch next week"). Repeated chores merge into one line with a count and date span. Deleted completion records are not counted, per the official API.
+- **To do next week**: a fixed card under "Done this week" lists tasks due next week (the same source as the Markdown's third section); it hides itself when there is nothing due next week.
+- **Still in progress (optional)**: the card of unfinished tasks from this week is hidden by default. Turn on "Show 'Still in progress'" in settings to display it. The in-progress and overdue numbers at the top always count, regardless of the switch.
 - **Grouping and scope**: grouped by folder name; tasks without a folder go to "Uncategorized". Weeks start on Monday by default and can start on Sunday. Scope can be all tasks or one folder (with subfolders); when limited, a note says the data may be incomplete.
 - **AI recap (optional, off by default)**: one `nt.ai.complete()` call asks for `summary / highlights / risks / next_focus` JSON for the recap part of the report text. When on, task titles and dates are sent to the AI provider configured in NextTodo and billed by that provider. Rate limits or failures show a toast and keep the plain template.
 - **Copy and archive**: copies with `nt.device.copy` when available, otherwise selects a read-only textarea. Each week's structured summary is saved under `nt.storage` (`report:2026-W51`), about 2–5 KB; 12 weeks are kept by default, configurable to 4 / 12 / 24, older weeks are dropped.
@@ -27,19 +29,20 @@ Both are real NextTodo screens. The English UI translates labels only; the repor
 - Tone: formal / concise / casual (headings only)
 - AI recap: off by default; when on, task titles and dates are sent to your AI provider
 - Friday reminder: off by default; unavailable on the web
+- Show "Still in progress": off by default; when on, the report page shows this week's unfinished tasks
 - Weeks to keep: 4 / 12 / 24 (12 by default)
 
 ## Data and permissions
 
 - Only `read`, `ai` and `notify` are requested. No `network`, no `write`, no other permissions; no network requests and no changes to tasks or folders.
-- `read` is used for tasks, folders, completion records and the change log. `nt.history` is `forbidden` when the user picks a folder scope, so delay analysis is skipped and the scope note is shown; report generation still works.
+- `read` is used for tasks, folders, completion records and the change log. Delay analysis reads the structured `due` field (not the localized wording), checking at most the 60 most relevant recent edits. `nt.history` is `forbidden` when the user picks a folder scope, so delay analysis is skipped and the scope note is shown; report generation still works.
 - The plugin's own data is limited to `reviewConfig` and `report:YYYY-Www` keys.
 
 ## Development
 
 ```sh
 npm install
-npm test                         # pure functions: week ranges, grouping, AI parsing, retention
+npm test                         # unit tests + browser smoke (settings selects, generate, copy, history, panel, both languages)
 npm run build                    # type-check and pack dist/plugin.zip
 npm run check -- --strict        # install check and development rules
 npm run dev                      # with NextTodo's developer mode, http://127.0.0.1:5174

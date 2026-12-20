@@ -16,7 +16,7 @@ async function draw() {
   row.className = "fortune";
   const label = document.createElement("span");
   const count = report ? `${report.completed.length} / ${report.completed.length + report.active.length}` : "—";
-  label.textContent = `${t.panelLabel} ${count} 项`;
+  label.textContent = t.panelCount(count);
   row.append(label);
   box.replaceChildren(row);
 }

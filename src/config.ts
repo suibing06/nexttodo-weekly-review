@@ -9,6 +9,7 @@ export const defaultConfig = (): ReportConfig => ({
   tone: "formal",
   aiEnabled: false,
   autoReminder: false,
+  showActive: false,
   keepWeeks: 12,
 });
 
@@ -24,6 +25,7 @@ export function normalizeConfig(raw: unknown, canNotify = true): ReportConfig {
     tone: v.tone === "concise" || v.tone === "casual" ? v.tone : "formal",
     aiEnabled: v.aiEnabled === true,
     autoReminder: canNotify && v.autoReminder === true,
+    showActive: v.showActive === true,
     keepWeeks: keep as 4 | 12 | 24,
   };
 }

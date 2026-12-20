@@ -1,6 +1,7 @@
 // Glue between nt and the pure engine: one read of data, one history probe, one storage write.
 import { requestAiReview } from "./ai.ts";
 import { readConfig } from "./config.ts";
+import { findDelayedTaskIds, type HistoryReader } from "./delay.ts";
 import { readHistory, saveReport } from "./storage.ts";
 import type { Lang } from "./text.ts";
 import {
@@ -12,6 +13,7 @@ import {
   type ReportConfig,
   type ReportSource,
   type TaskLike,
+  type WeekInfo,
   type WeeklyReport,
 } from "./week.ts";
 
@@ -21,11 +23,8 @@ export async function loadSource(config: ReportConfig): Promise<{ source: Report
   const delayIds = new Set<string>();
   if (!scopeLimited) {
     try {
-      const logs = await nt.history({ limit: 200 });
-      for (const batch of logs) {
-        const id = batch.head.task;
-        if (id && /截止|due/i.test(`${batch.head.detail} ${batch.head.kind}`)) delayIds.add(id);
-      }
+      const found = await findDelayedTaskIds(nt.history as HistoryReader);
+      for (const id of found) delayIds.add(id);
     } catch (error) {
       const code = error !== null && typeof error === "object" ? String((error as { code?: unknown }).code ?? "") : "";
       if (code === "forbidden") scopeLimited = true;
@@ -47,8 +46,10 @@ export async function generateReport(
   config: ReportConfig,
   lang: Lang,
   date: Date = new Date(),
+  range?: WeekInfo,
 ): Promise<{ report: WeeklyReport; markdown: string; saved: boolean; saveError: string }> {
-  const info = weekInfo(date, config.weekStart);
+  // An explicit range is used when regenerating a stored report, so the exact week is preserved.
+  const info = range ?? weekInfo(date, config.weekStart);
   const { source, scopeLimited } = await loadSource(config);
   const base = buildReport(source, info, config, null, null, date);
   let report = base;

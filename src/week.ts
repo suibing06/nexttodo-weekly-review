@@ -1,5 +1,7 @@
 // Pure weekly-report engine: local-week ranges, grouping, Markdown and retention.
 // No `nt`, no DOM, no writes — safe to unit test.
+import type { Lang } from "./text.ts";
+
 export type WeekStart = "monday" | "sunday";
 export type Tone = "formal" | "concise" | "casual";
 
@@ -9,6 +11,8 @@ export type ReportConfig = {
   tone: Tone;
   aiEnabled: boolean;
   autoReminder: boolean;
+  /** Show the in-progress card on the report page; off by default. */
+  showActive: boolean;
   keepWeeks: 4 | 12 | 24;
 };
 
@@ -79,11 +83,15 @@ const short = (key: string): string => {
 /** ISO week key (2026-W51) plus a local range starting on Monday or Sunday. */
 export function weekInfo(date: Date, weekStart: WeekStart = "monday"): WeekInfo {
   const today = localDate(dateKey(date));
-  const back = (today.getDay() + 6) % 7; // Monday = 0
+  const mondayBack = (today.getDay() + 6) % 7; // Monday = 0
   const monday = new Date(today);
-  monday.setDate(monday.getDate() - back);
+  monday.setDate(monday.getDate() - mondayBack);
   const mondayKey = dateKey(monday);
-  const startKey = weekStart === "sunday" ? addDays(mondayKey, -1) : mondayKey;
+  // The range start follows the chosen first day and always contains today.
+  const back = weekStart === "sunday" ? today.getDay() : mondayBack;
+  const start = new Date(today);
+  start.setDate(start.getDate() - back);
+  const startKey = dateKey(start);
   const endKey = addDays(startKey, 7);
   // ISO year/week come from the Thursday of the ISO week, independent of the chosen start day.
   const thursday = localDate(addDays(mondayKey, 3));
@@ -96,6 +104,17 @@ export function weekInfo(date: Date, weekStart: WeekStart = "monday"): WeekInfo 
     startKey,
     endKey,
     nextKey: addDays(endKey, 7),
+  };
+}
+
+/** Rebuilds a saved report's exact range, so "regenerate" never drifts into the neighbouring week. */
+export function weekInfoFromReport(report: WeeklyReport): WeekInfo {
+  return {
+    key: report.key,
+    label: report.label,
+    startKey: report.startKey,
+    endKey: report.endKey,
+    nextKey: addDays(report.endKey, 7),
   };
 }
 
@@ -146,6 +165,9 @@ export function buildReport(
     if (c.deleted === true) continue;
     if (c.done < info.startKey || c.done >= info.endKey) continue;
     const t = tasks.get(c.task_id);
+    // With a folder scope we cannot tell whether a deleted task belonged to it; skip it
+    // rather than miscounting it under "未分类" in a report the user asked to scope down.
+    if (!t && scope !== null) continue;
     if (t && !inScope(t, scope)) continue;
     completed.push({
       folder: t ? folderOf(t.folder_id, names) : "未分类",
@@ -172,6 +194,7 @@ export function buildReport(
     .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
 
   const next: ReportLine[] = source.tasks
+    .filter((t) => !t.dropped && t.done_at === null)
     .filter((t) => t.due && t.due.date >= info.endKey && t.due.date < info.nextKey)
     .filter((t) => inScope(t, scope))
     .map((t) => ({
@@ -312,8 +335,8 @@ export type CardSummary = {
   quietCount: number;
 };
 
-/** Turns the structured week into three short, human sentences. */
-export function cardSummary(report: WeeklyReport): CardSummary {
+/** Turns the structured week into three short, human sentences, in the interface language. */
+export function cardSummary(report: WeeklyReport, lang: Lang = "zh"): CardSummary {
   const completed = report.completed.length;
   const active = report.active.length;
   const today = dateKey(new Date(report.generatedAt));
@@ -330,23 +353,43 @@ export function cardSummary(report: WeeklyReport): CardSummary {
   const second = mergedDone[1];
   const urgentMerged = mergeLines(urgent);
   const quietCount = active - urgent.length;
+  const en = lang === "en";
 
   const headline = top
-    ? overdue > 0
-      ? `这周主要花在「${top.title}」上，节奏还在，但有几件事一直没收口。`
-      : `这周主要花在「${top.title}」上，事情推进得比较顺。`
-    : "这周记录不多，先把眼前几件事理顺就好。";
+    ? en
+      ? overdue > 0
+        ? `Most of this week went to "${top.title}". The pace held, but a few things are still open.`
+        : `Most of this week went to "${top.title}", and things moved along smoothly.`
+      : overdue > 0
+        ? `这周主要花在「${top.title}」上，节奏还在，但有几件事一直没收口。`
+        : `这周主要花在「${top.title}」上，事情推进得比较顺。`
+    : en
+      ? "Not much was recorded this week. Sort out the few things in front of you first."
+      : "这周记录不多，先把眼前几件事理顺就好。";
 
   const good = top
-    ? `本周完成 ${completed} 项，其中「${top.title}」做了 ${top.count} 次，是最花时间的一块。${second ? `「${second.title}」也一直没落下。` : ""}整体没有卡住，事情是一件件往前走的。`
-    : "这周没有留下多少完成记录，可能是事情都还压在进行中。先把最要紧的那件做完，节奏就会回来。";
+    ? en
+      ? `${completed} items were completed this week, and "${top.title}" took ${top.count} ${top.count === 1 ? "time" : "times"} — the biggest chunk of time.${second ? ` "${second.title}" kept up too.` : ""} Nothing got stuck; things moved forward one by one.`
+      : `本周完成 ${completed} 项，其中「${top.title}」做了 ${top.count} 次，是最花时间的一块。${second ? `「${second.title}」也一直没落下。` : ""}整体没有卡住，事情是一件件往前走的。`
+    : en
+      ? "Few completions were recorded this week; the work may still be in progress. Finish the most important one and the rhythm will come back."
+      : "这周没有留下多少完成记录，可能是事情都还压在进行中。先把最要紧的那件做完，节奏就会回来。";
 
-  const focus = urgentMerged[0]?.title ?? top?.title ?? "手头最近的一件事";
-  const next = [
-    `下周先把逾期的 ${overdue} 件和快到期的几件处理掉，别让它们继续占着心思。`,
-    `「${focus}」如果还要接着做，最好提前留出一段固定时间。`,
-    quietCount > 0 ? `另外还有 ${quietCount} 项在做，不必一次全铺开，挑两件最紧的先排进去。` : "其余的事按自己的节奏走就好。",
-  ].join("");
+  const focus = urgentMerged[0]?.title ?? top?.title ?? (en ? "the nearest task at hand" : "手头最近的一件事");
+  const nextParts = en
+    ? [
+        `Start with the ${overdue} overdue items and the ones due soon, so they stop weighing on you.`,
+        `If "${focus}" continues, set aside a fixed block of time for it.`,
+        quietCount > 0
+          ? `${quietCount} more items are in progress. Don't spread them all out — pick the two most urgent first.`
+          : "The rest can follow your own pace.",
+      ]
+    : [
+        `下周先把逾期的 ${overdue} 件和快到期的几件处理掉，别让它们继续占着心思。`,
+        `「${focus}」如果还要接着做，最好提前留出一段固定时间。`,
+        quietCount > 0 ? `另外还有 ${quietCount} 项在做，不必一次全铺开，挑两件最紧的先排进去。` : "其余的事按自己的节奏走就好。",
+      ];
+  const next = nextParts.join("");
 
   const quietMerged = mergeLines(report.active.filter((l) => !urgent.includes(l)));
   return { headline, good, next, completed, active, overdue, urgent: urgentMerged, quiet: quietMerged, quietCount };

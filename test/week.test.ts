@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { normalizeConfig, defaultConfig } from "../src/config.ts";
-import { cardSummary, expireWeeks, mergeLines, needsFolderLabel, plainTitle, spanText, weekInfo, buildReport, markdownReport, type ReportConfig, type ReportSource } from "../src/week.ts";
+import { cardSummary, expireWeeks, mergeLines, needsFolderLabel, plainTitle, spanText, weekInfo, weekInfoFromReport, buildReport, markdownReport, type ReportConfig, type ReportSource, type WeeklyReport } from "../src/week.ts";
 
 const baseConfig = (over: Partial<ReportConfig> = {}): ReportConfig => ({ ...defaultConfig(), ...over });
 const source = (over: Partial<ReportSource> = {}): ReportSource => ({
@@ -30,9 +30,38 @@ describe("week ranges", () => {
     assert.equal(w.key, "2026-W51");
   });
 
+  test("Sunday start on a Sunday contains that same day (not the previous week)", () => {
+    // Bug 1: a Sunday-generated report used to cover 12/13–12/19, excluding today.
+    const w = weekInfo(at("2026-12-20"), "sunday");
+    assert.equal(w.startKey, "2026-12-20");
+    assert.equal(w.endKey, "2026-12-27");
+    assert.ok(w.startKey <= "2026-12-20" && "2026-12-20" < w.endKey);
+    // ISO key still follows the ISO week, independent of the chosen start day.
+    assert.equal(w.key, "2026-W51");
+  });
+
+  test("Sunday start on any day always contains that day", () => {
+    for (const iso of ["2026-12-20", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26"]) {
+      const w = weekInfo(at(iso), "sunday");
+      assert.ok(w.startKey <= iso && iso < w.endKey, `${iso} fell outside [${w.startKey}, ${w.endKey})`);
+    }
+  });
+
   test("year boundary uses the ISO week-year", () => {
     assert.equal(weekInfo(at("2027-01-01")).key, "2026-W53");
     assert.equal(weekInfo(at("2026-01-01")).key, "2026-W01");
+  });
+
+  test("weekInfoFromReport restores the exact stored range regardless of first day", () => {
+    // Bug 2: regenerating a Sunday-start report under a Monday config used to shift back a week.
+    const stored = weekInfo(at("2026-12-20"), "sunday");
+    const asReport = { ...stored, completed: [], active: [], next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1 } as WeeklyReport;
+    const restored = weekInfoFromReport(asReport);
+    assert.equal(restored.startKey, "2026-12-20");
+    assert.equal(restored.endKey, "2026-12-27");
+    assert.equal(restored.nextKey, stored.nextKey);
+    assert.equal(restored.key, stored.key);
+    assert.equal(restored.label, stored.label);
   });
 });
 
@@ -83,6 +112,17 @@ describe("report data", () => {
     assert.equal(r.active.find((x) => x.title === "复习期末考试")?.overdueDays, undefined);
   });
 
+  test("next week excludes completed and dropped tasks (bug 3)", () => {
+    const w = weekInfo(at("2026-12-18"));
+    const mixed = [
+      { id: "n1", title: "正常下周任务", folder_id: null, done_at: null, dropped: false, due: { date: "2026-12-22" }, created_at: 1 },
+      { id: "n2", title: "本周已完成", folder_id: null, done_at: 1, dropped: false, due: { date: "2026-12-23" }, created_at: 1 },
+      { id: "n3", title: "已删除", folder_id: null, done_at: null, dropped: true, due: { date: "2026-12-24" }, created_at: 1 },
+    ];
+    const r = buildReport(source({ tasks: mixed }), w, baseConfig(), null, null, at("2026-12-18"));
+    assert.deepEqual(r.next.map((x) => x.title), ["正常下周任务"]);
+  });
+
   test("scope keeps descendants and marks the report incomplete", () => {
     const w = weekInfo(at("2026-12-18"));
     const withChild = [...tasks, { id: "t6", title: "子文件夹事项", folder_id: "f3", done_at: null, dropped: false, due: { date: "2026-12-24" }, created_at: 1 }];
@@ -90,6 +130,15 @@ describe("report data", () => {
     assert.equal(r.scopeLimited, true);
     assert.ok(r.active.some((x) => x.title === "子文件夹事项"));
     assert.ok(!r.active.some((x) => x.title === "根目录事项"));
+  });
+
+  test("scope mode drops completions whose task no longer exists (unknown folder)", () => {
+    const w = weekInfo(at("2026-12-18"));
+    const comps = [{ task_id: "deleted-task", done: "2026-12-16" }];
+    const full = buildReport(source({ completions: comps }), w, baseConfig());
+    const scoped = buildReport(source({ completions: comps }), w, baseConfig({ scopeFolderId: "f1" }));
+    assert.ok(full.completed.some((x) => x.title === "已删除的事项"));
+    assert.equal(scoped.completed.length, 0);
   });
 
   test("empty completion data still yields a complete markdown template", () => {
@@ -141,6 +190,29 @@ describe("the readable card", () => {
     assert.equal(needsFolderLabel([{ folder: "未分类", title: "a" }, { folder: "课程", title: "b" }]), true);
   });
 
+  test("card sentences follow the interface language", () => {
+    const w = weekInfo(at("2026-12-18"));
+    const r = buildReport(
+      source({
+        tasks: [{ id: "t3", title: "取快递", folder_id: "f2", done_at: 1, dropped: false, due: null, created_at: 1 }],
+        completions: [{ task_id: "t3", done: "2026-12-16" }],
+      }),
+      w,
+      baseConfig(),
+      null,
+      null,
+      at("2026-12-18"),
+    );
+    const zh = cardSummary(r, "zh");
+    const en = cardSummary(r, "en");
+    assert.ok(/这周|本周/.test(zh.headline + zh.good + zh.next));
+    // The task title stays as the user wrote it; only the surrounding copy switches language.
+    const enCopy = (en.headline + en.good + en.next).replace(/取快递/g, "");
+    assert.ok(!/[\u4e00-\u9fa5]/.test(enCopy), en.headline);
+    assert.ok(/week|items|Done/i.test(enCopy));
+    assert.equal(zh.completed, en.completed);
+  });
+
   test("the first screen has human sentences and three numbers, no symbols", () => {
     const w = weekInfo(at("2026-12-18"));
     const r = buildReport(
@@ -176,5 +248,7 @@ describe("config normalization", () => {
     assert.equal(normalizeConfig({ aiEnabled: true, autoReminder: true }, false).autoReminder, false);
     assert.equal(normalizeConfig({ keepWeeks: 24 }).keepWeeks, 24);
     assert.equal(normalizeConfig({ weekStart: "sunday", scopeFolderId: "f1" }).scopeFolderId, "f1");
+    assert.equal(normalizeConfig({}).showActive, false, "old saves keep the in-progress card hidden");
+    assert.equal(normalizeConfig({ showActive: true }).showActive, true);
   });
 });

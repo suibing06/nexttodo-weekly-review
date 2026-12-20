@@ -1,0 +1,226 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --nt-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --nt-surface: #fdfcff;
+        --nt-group: #ffffff;
+        --nt-text: #1b1b1f;
+        --nt-text-variant: #5f6368;
+        --nt-outline: #747775;
+        --nt-outline-variant: #e0e0e0;
+        --nt-primary: #0b57d0;
+        --nt-error: #c5221f;
+      }
+      html[data-scheme="dark"] {
+        --nt-surface: #131316;
+        --nt-group: #1e1e22;
+        --nt-text: #e3e3e6;
+        --nt-text-variant: #aaaab0;
+        --nt-primary: #8ab4f8;
+      }
+      body { margin: 0; background: var(--nt-surface); color: var(--nt-text); font-family: var(--nt-font); }
+      /* The real host styles these; the harness gives them a visible box for Playwright clicks. */
+      nt-select, nt-switch, nt-button, nt-row { display: inline-block; min-width: 90px; min-height: 24px; padding: 3px 6px; border: 1px solid var(--nt-outline-variant); border-radius: 4px; cursor: pointer; }
+      nt-row { display: flex; width: 100%; box-sizing: border-box; align-items: center; gap: 8px; }
+      nt-switch[on]::after { content: " ✓"; }
+      nt-switch[disabled] { opacity: 0.5; cursor: not-allowed; }
+    </style>
+  </head>
+  <body>
+    <script>
+      // Controllable harness. ?lang=en&dark=1&nonotify=1&empty=1&ai=1&errchoose=1&choose=VALUE
+      const params = new URLSearchParams(location.search);
+      document.documentElement.dataset.scheme = params.has("dark") ? "dark" : "light";
+      document.documentElement.lang = params.get("lang") || "zh";
+
+      const F = (id, name, parent_id = null) => ({ id, name, parent_id });
+      const T = (id, title, folder_id, done_at, dropped, due, created_at = 1) => ({
+        id, title, folder_id, done_at, dropped, due: due ? { date: due } : null, created_at,
+      });
+      // Dates are relative to today so the generated report always has data in its current week.
+      const today = new Date();
+      const iso = (off) => {
+        const x = new Date(today.getFullYear(), today.getMonth(), today.getDate() + off);
+        return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+      };
+
+      const folders = [F("f1", "课程"), F("f2", "生活"), F("f3", "子文件夹", "f1")];
+      const tasks = [
+        T("t1", "完成小组作业", "f1", null, false, iso(-1)),
+        T("t2", "复习考试", "f1", null, false, iso(2)),
+        T("t3", "取快递", "f2", 1, false, null),
+        T("t4", "下周要交的表", "f1", null, false, iso(8)),
+        T("t5", "已完成但下周截止", "f1", 1, false, iso(9)),
+        T("t6", "已删但下周截止", "f2", null, true, iso(10)),
+      ];
+      if (params.has("empty")) tasks.length = 0;
+      const completions = params.has("empty") ? [] : [
+        { task_id: "t3", done: iso(0) },
+        { task_id: "t1", done: iso(-2) },
+        { task_id: "gone", done: iso(-1), deleted: true },
+      ];
+      const data = {
+        user: "tester", folders, tasks, completions, dependencies: [],
+        shares: [], people: [], attachments: [], prefs: {},
+      };
+
+      // Change-log batches: one due edit by id, one by Chinese text, one English text.
+      const batches = [
+        { batch: 1, id: "b1", user: null, actor: null, plugin: null, source: "", created_at: 1,
+          summary: "", head: { kind: "task_edited", verb: "修改", title: "完成小组作业", detail: "修改截止", task: "t1" },
+          changes: ["task_edited"], undoes: null, undone: false,
+          items: [{ text: "修改 #1 完成小组作业", change: "updated", fields: [{ field: "due", name: "截止", before: iso(-1), after: iso(0) }] }] },
+        { batch: 2, id: "b2", user: null, actor: null, plugin: null, source: "", created_at: 2,
+          summary: "", head: { kind: "task_edited", verb: "修改", title: "复习考试", detail: "截止、提醒", task: "t2" },
+          changes: ["task_edited"], undoes: null, undone: false,
+          items: [{ text: "修改 #2 复习考试", change: "updated", fields: [{ field: "due", name: "截止", before: iso(1), after: iso(2) }] }] },
+        { batch: 3, id: "b3", user: null, actor: null, plugin: null, source: "", created_at: 3,
+          summary: "", head: { kind: "task_edited", verb: "Changed", title: "Other", detail: "Due date", task: "t4" },
+          changes: ["task_edited"], undoes: null, undone: false,
+          items: [{ text: "Change #4 Other", change: "updated", fields: [{ field: "due", name: "Due", before: iso(7), after: iso(8) }] }] },
+      ];
+      window.__historyCalls = [];
+      const store = {};
+      if (params.has("showactive")) store["reviewConfig"] = { weekStart: "monday", scopeFolderId: null, tone: "formal", aiEnabled: false, autoReminder: false, showActive: true, keepWeeks: 12 };
+      store["report:2026-W49"] = {
+        key: "2026-W49", label: "2026-W49（12/01 - 12/07）", startKey: "2026-12-01", endKey: "2026-12-08",
+        completed: [{ folder: "课程", title: "旧周任务", date: "2026-12-03" }],
+        active: [], next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
+      };
+      // A current-week report so the Next panel has a count to show on first paint.
+      const cwKey = (() => {
+        const t = new Date(); const day = (t.getDay() + 6) % 7;
+        const mon = new Date(t.getFullYear(), t.getMonth(), t.getDate() - day, 12);
+        const thu = new Date(mon); thu.setDate(thu.getDate() + 3);
+        const jan1 = new Date(thu.getFullYear(), 0, 1, 12);
+        const wk = 1 + Math.floor((thu - jan1) / 604800000);
+        return `${thu.getFullYear()}-W${String(wk).padStart(2, "0")}`;
+      })();
+      store[`report:${cwKey}`] = {
+        key: cwKey, label: cwKey, startKey: iso(-7), endKey: iso(0),
+        completed: [{ folder: "课程", title: "本周任务", date: iso(-1) }],
+        active: [{ folder: "课程", title: "进行中", date: iso(1) }],
+        next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
+      };
+
+      // ---- Simulated host web components -------------------------------------------------
+      // nt-select mirrors the real host: clicking validates every <option> via nt.ui.choose.
+      // An empty value is rejected (the exact bug fixed in v1.1.1), so the smoke test guards it.
+      customElements.define("nt-select", class extends HTMLElement {
+        constructor() {
+          super();
+          this._value = "";
+          this._options = [];
+        }
+        get options() { return Array.from(this.querySelectorAll("option")); }
+        replaceChildren(...nodes) {
+          this._options = nodes.map((o) => ({ value: o.value, label: o.textContent }));
+          super.replaceChildren(...nodes);
+          if (!this._options.some((o) => o.value === this._value)) this._value = this._options[0]?.value ?? "";
+        }
+        get value() { return this._value; }
+        set value(v) { this._value = String(v); }
+        connectedCallback() {
+          if (!this.hasAttribute("tabindex")) this.setAttribute("tabindex", "0");
+          this.addEventListener("click", () => void this.choose());
+        }
+        async choose() {
+          try {
+            const chosen = await nt.ui.choose(this._options);
+            if (chosen === null) return;
+            this._value = chosen;
+            this.dispatchEvent(new Event("change", { bubbles: true }));
+          } catch (e) {
+            // Unhandled rejection is what turned the whole settings page into "plugin error".
+            window.__errors = (window.__errors || []).concat(String(e && e.message || e));
+            throw e;
+          }
+        }
+      });
+      customElements.define("nt-switch", class extends HTMLElement {
+        constructor() { super(); this._checked = false; }
+        get checked() { return this._checked; }
+        set checked(v) { this._checked = Boolean(v); }
+        connectedCallback() {
+          if (!this.hasAttribute("tabindex")) this.setAttribute("tabindex", "0");
+          this.addEventListener("click", () => {
+            if (this.hasAttribute("disabled")) return;
+            this._checked = !this._checked;
+            this.toggleAttribute("on", this._checked);
+          });
+        }
+      });
+      customElements.define("nt-button", class extends HTMLElement {
+        connectedCallback() {
+          if (!this.hasAttribute("tabindex")) this.setAttribute("tabindex", "0");
+        }
+      });
+      customElements.define("nt-row", class extends HTMLElement {});
+
+      const canNotify = !params.has("nonotify");
+      window.nt = {
+        context: {
+          plugin: "suibing06/nexttodo-weekly-review", place: "settings", id: "weekly",
+          user: "tester", language: params.get("lang") || "zh",
+          theme: { base: "default", controls: "default", motion: "default", dark: params.has("dark") },
+          layout: "wide",
+          can: { notify: canNotify, notifyActions: false, notifyWindow: false, paste: false, share: false },
+        },
+        data: async () => data,
+        on: (event, fn) => { (window.__handlers ||= {})[event] = fn; return () => {}; },
+        storage: {
+          get: async (k) => store[k] ?? null,
+          set: async (k, v) => { store[k] = v; window.__written = (window.__written || []).concat([[k, v]]); },
+          remove: async (k) => { delete store[k]; },
+          keys: async () => Object.keys(store),
+        },
+        history: async (opts = {}) => {
+          window.__historyCalls.push(opts);
+          if (opts.batch !== undefined) return batches.filter((b) => b.batch === opts.batch);
+          return batches.map(({ items, ...head }) => head);
+        },
+        ui: {
+          toast: (s) => {
+            const n = document.createElement("div");
+            n.id = "toast"; n.textContent = String(s); document.body.append(n);
+            window.__toasts = (window.__toasts || []).concat(String(s));
+          },
+          // Host validation: value must be a non-empty string, label non-empty, values unique.
+          choose: async (options) => {
+            if (!Array.isArray(options) || !options.length) throw new Error("invalid count");
+            const seen = new Set();
+            for (const o of options) {
+              if (typeof o.value !== "string" || !o.value.trim() || o.value.length > 200) throw new Error("invalid text: " + JSON.stringify(o.value));
+              if (typeof o.label !== "string" || !o.label.trim()) throw new Error("invalid label");
+              if (seen.has(o.value)) throw new Error("dup value");
+              seen.add(o.value);
+            }
+            if (params.has("errchoose")) throw new Error("choose failed");
+            if (params.has("choose")) return params.get("choose");
+            return options[0].value;
+          },
+        },
+        device: {
+          copy: async (text) => { window.__copied = text; },
+        },
+        ai: {
+          available: async () => params.has("ai"),
+          complete: async () => ({
+            json: { summary: "AI summary", highlights: ["h1"], risks: ["r1"], next_focus: ["n1"] },
+          }),
+        },
+        notify: {
+          schedule: async (n) => { window.__scheduled = n; },
+        },
+      };
+      window.__store = store;
+      window.__handlers = {};
+    </script>
+    <!--INJECT_PLUGIN-->
+  </body>
+</html>
