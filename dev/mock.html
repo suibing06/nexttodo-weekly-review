@@ -57,11 +57,13 @@
         T("t4", "下周要交的表", "f1", null, false, iso(8)),
         T("t5", "已完成但下周截止", "f1", 1, false, iso(9)),
         T("t6", "已删但下周截止", "f2", null, true, iso(10)),
+        T("t7", "未分类的听书记录", null, 1, false, null),
       ];
       if (params.has("empty")) tasks.length = 0;
       const completions = params.has("empty") ? [] : [
         { task_id: "t3", done: iso(0) },
         { task_id: "t1", done: iso(-2) },
+        { task_id: "t7", done: iso(-1) },
         { task_id: "gone", done: iso(-1), deleted: true },
       ];
       const data = {
@@ -86,7 +88,12 @@
       ];
       window.__historyCalls = [];
       const store = {};
-      if (params.has("showactive")) store["reviewConfig"] = { weekStart: "monday", scopeFolderId: null, tone: "formal", aiEnabled: false, autoReminder: false, showActive: true, keepWeeks: 12 };
+      if (params.has("showactive") || params.has("showuncategorized")) {
+        store["reviewConfig"] = {
+          weekStart: "monday", scopeFolderId: null, tone: "formal", aiEnabled: false, autoReminder: false,
+          showActive: params.has("showactive"), showUncategorized: params.has("showuncategorized"), keepWeeks: 12,
+        };
+      }
       store["report:2026-W49"] = {
         key: "2026-W49", label: "2026-W49（12/01 - 12/07）", startKey: "2026-12-01", endKey: "2026-12-08",
         completed: [{ folder: "课程", title: "旧周任务", date: "2026-12-03" }],

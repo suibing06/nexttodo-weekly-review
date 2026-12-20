@@ -48,6 +48,8 @@ export type Text = {
   reminderUnsupported: string;
   showActive: string;
   showActiveSub: string;
+  showUncategorized: string;
+  showUncategorizedSub: string;
   keep: string;
   keepSub: string;
   save: string;
@@ -101,6 +103,8 @@ const ZH: Text = {
   reminderUnsupported: "当前设备不支持通知，已禁用",
   showActive: "显示「接下来要做」",
   showActiveSub: "在周报里显示本周未完成事项，默认关闭",
+  showUncategorized: "显示「未分类」前缀",
+  showUncategorizedSub: "复制周报文本时，未分类事项保留【未分类】前缀，默认关闭",
   keep: "历史保留周数",
   keepSub: "超出后按周次淘汰",
   save: "保存",
@@ -154,6 +158,8 @@ const EN: Text = {
   reminderUnsupported: "Notifications are unavailable here; disabled",
   showActive: "Show \"Still in progress\"",
   showActiveSub: "Show unfinished tasks from this week in the report; off by default",
+  showUncategorized: "Show \"Uncategorized\" prefix",
+  showUncategorizedSub: "Keep the 【未分类】 tag on uncategorized tasks in copied text; off by default",
   keep: "Weeks to keep",
   keepSub: "Older weeks are dropped",
   save: "Save",

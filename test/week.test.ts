@@ -150,6 +150,31 @@ describe("report data", () => {
     }
   });
 
+  test("uncategorized prefix is hidden in copied Markdown by default, shown when asked", () => {
+    const w = weekInfo(at("2026-12-18"));
+    const r = buildReport(
+      source({
+        tasks: [
+          { id: "u1", title: "听第13集", folder_id: null, done_at: 1, dropped: false, due: null, created_at: 1 },
+          { id: "u2", title: "复习考试", folder_id: "f1", done_at: 1, dropped: false, due: null, created_at: 1 },
+        ],
+        folders: [{ id: "f1", name: "课程", parent_id: null }],
+        completions: [{ task_id: "u1", done: "2026-12-16" }, { task_id: "u2", done: "2026-12-17" }],
+      }),
+      w,
+      baseConfig(),
+      null,
+      null,
+      at("2026-12-18"),
+    );
+    const plain = markdownReport(r);
+    const withPrefix = markdownReport(r, "formal", true);
+    assert.ok(plain.includes("- 听第13集（12/16）"), plain);
+    assert.ok(!plain.includes("【未分类】"), plain);
+    assert.ok(plain.includes("【课程】复习考试"), plain, "categorized tasks keep their folder tag");
+    assert.ok(withPrefix.includes("- 【未分类】听第13集（12/16）"), withPrefix);
+  });
+
   test("tone changes headings, delay and overdue are rendered", () => {
     const w = weekInfo(at("2026-12-18"));
     const r = buildReport(
@@ -250,5 +275,7 @@ describe("config normalization", () => {
     assert.equal(normalizeConfig({ weekStart: "sunday", scopeFolderId: "f1" }).scopeFolderId, "f1");
     assert.equal(normalizeConfig({}).showActive, false, "old saves keep the in-progress card hidden");
     assert.equal(normalizeConfig({ showActive: true }).showActive, true);
+    assert.equal(normalizeConfig({}).showUncategorized, false, "old saves hide the uncategorized prefix");
+    assert.equal(normalizeConfig({ showUncategorized: true }).showUncategorized, true);
   });
 });

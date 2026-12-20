@@ -13,6 +13,8 @@ export type ReportConfig = {
   autoReminder: boolean;
   /** Show the in-progress card on the report page; off by default. */
   showActive: boolean;
+  /** Prefix uncategorized tasks with 【未分类】 in copied Markdown; off by default. */
+  showUncategorized: boolean;
   keepWeeks: 4 | 12 | 24;
 };
 
@@ -226,10 +228,11 @@ const HEADINGS: Record<Tone, [string, string, string, string]> = {
 };
 
 /** Renders the exact four-section Markdown template from the spec. */
-export function markdownReport(r: WeeklyReport, tone: Tone = "formal"): string {
+export function markdownReport(r: WeeklyReport, tone: Tone = "formal", showUncategorized: boolean = false): string {
   const [done, doing, planning, review] = HEADINGS[tone] ?? HEADINGS.formal;
   const line = (item: ReportLine, kind: "done" | "active" | "next"): string => {
-    const tag = `【${item.folder}】${item.title}`;
+    // Uncategorized is noise in copied text; only add its folder tag when explicitly asked.
+    const tag = item.folder === "未分类" && !showUncategorized ? item.title : `【${item.folder}】${item.title}`;
     if (kind === "done") return `- ${tag}（${short(item.date ?? r.endKey)}）`;
     if (kind === "next") return `- ${tag}（截止 ${short(item.date ?? r.endKey)}）`;
     const parts = [`截止 ${short(item.date ?? r.endKey)}`];

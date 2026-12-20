@@ -20,6 +20,7 @@ const { check, done } = reporter();
   check("completed metric is counted", Number(doneCount) >= 2, doneCount);
   const md = await page.locator("#report-text").inputValue();
   check("Markdown text has all four sections", ["# 周报", "一、", "二、", "三、", "四、"].every((s) => md.includes(s)), md.slice(0, 120));
+  check("copied Markdown omits the uncategorized prefix by default", md.includes("未分类的听书记录") && !md.includes("【未分类】"), md.slice(0, 200));
 
   // Next-week section must not list the completed or dropped tasks (bug 3).
   const third = md.split("## 三、")[1]?.split("## 四、")[0] || "";
@@ -51,6 +52,17 @@ const { check, done } = reporter();
   check("in-progress card shows when the setting is on", (await page.locator("#active-card").isVisible()) === true);
   check("next-todo card still shows when in-progress is on", (await page.locator("#next-todo-card").isVisible()) === true);
   check("toggled page renders without errors", errors.length === 0, errors.join(" | "));
+  await browser.close();
+}
+
+{
+  // With the setting on, copied Markdown keeps the 【未分类】 prefix.
+  const { browser, page, errors } = await open("index", "showuncategorized=1");
+  await page.locator("#generate").click();
+  await page.waitForTimeout(400);
+  const md = await page.locator("#report-text").inputValue();
+  check("copied Markdown keeps the uncategorized prefix when the setting is on", md.includes("【未分类】未分类的听书记录"), md.slice(0, 200));
+  check("prefixed page renders without errors", errors.length === 0, errors.join(" | "));
   await browser.close();
 }
 

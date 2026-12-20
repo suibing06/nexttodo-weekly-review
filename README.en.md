@@ -17,7 +17,7 @@ Both are real NextTodo screens. Interface labels and the review copy on the card
 - **Still in progress (optional)**: the card of unfinished tasks from this week is hidden by default. Turn on "Show 'Still in progress'" in settings to display it. The in-progress and overdue numbers at the top always count, regardless of the switch.
 - **Grouping and scope**: grouped by folder name; tasks without a folder go to "Uncategorized". Weeks start on Monday by default and can start on Sunday. Scope can be all tasks or one folder (with subfolders); when limited, a note says the data may be incomplete.
 - **AI recap (optional, off by default)**: one `nt.ai.complete()` call asks for `summary / highlights / risks / next_focus` JSON for the recap part of the report text. When on, task titles and dates are sent to the AI provider configured in NextTodo and billed by that provider. Rate limits or failures show a toast and keep the plain template.
-- **Copy and archive**: copies with `nt.device.copy` when available, otherwise selects a read-only textarea. Each week's structured summary is saved under `nt.storage` (`report:2026-W51`), about 2–5 KB; 12 weeks are kept by default, configurable to 4 / 12 / 24, older weeks are dropped.
+- **Copy and archive**: copies with `nt.device.copy` when available, otherwise selects a read-only textarea. Copied Markdown omits the `【未分类】` tag on uncategorized tasks by default (the on-page card never shows it); turn on "Show 'Uncategorized' prefix" in settings to keep it. Each week's structured summary is saved under `nt.storage` (`report:2026-W51`), about 2–5 KB; 12 weeks are kept by default, configurable to 4 / 12 / 24, older weeks are dropped.
 - **History**: past reports are listed on the page and can be viewed or regenerated from that week's dates.
 - **Card at the top of Next**: read-only "Done this week 12 / 18", not tappable (the platform has no API to open a plugin page from a panel).
 - **Friday reminder (optional, off by default)**: the background schedules one generation and notification at 18:00 on Friday; the switch is disabled where notifications are unsupported. Closing the app skips a missed run, so the page can still generate on demand.
@@ -30,6 +30,7 @@ Both are real NextTodo screens. Interface labels and the review copy on the card
 - AI recap: off by default; when on, task titles and dates are sent to your AI provider
 - Friday reminder: off by default; unavailable on the web
 - Show "Still in progress": off by default; when on, the report page shows this week's unfinished tasks
+- Show "Uncategorized" prefix: off by default; when on, copied text keeps the `【未分类】` tag
 - Weeks to keep: 4 / 12 / 24 (12 by default)
 
 ## Data and permissions

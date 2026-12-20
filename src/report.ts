@@ -77,12 +77,12 @@ export async function generateReport(
     saved = false;
     saveError = error instanceof Error ? error.message : String(error);
   }
-  return { report, markdown: markdownReport(report, config.tone), saved, saveError };
+  return { report, markdown: markdownReport(report, config.tone, config.showUncategorized), saved, saveError };
 }
 
 export async function markdownFor(report: WeeklyReport): Promise<string> {
   const config = await readConfig();
-  return markdownReport(report, config.tone);
+  return markdownReport(report, config.tone, config.showUncategorized);
 }
 
 export async function currentWeekReport(): Promise<WeeklyReport | null> {

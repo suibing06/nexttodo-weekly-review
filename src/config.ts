@@ -10,6 +10,7 @@ export const defaultConfig = (): ReportConfig => ({
   aiEnabled: false,
   autoReminder: false,
   showActive: false,
+  showUncategorized: false,
   keepWeeks: 12,
 });
 
@@ -26,6 +27,7 @@ export function normalizeConfig(raw: unknown, canNotify = true): ReportConfig {
     aiEnabled: v.aiEnabled === true,
     autoReminder: canNotify && v.autoReminder === true,
     showActive: v.showActive === true,
+    showUncategorized: v.showUncategorized === true,
     keepWeeks: keep as 4 | 12 | 24,
   };
 }
