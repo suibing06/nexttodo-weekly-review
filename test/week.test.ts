@@ -168,39 +168,72 @@ describe("report data", () => {
     assert.deepEqual(r.completed.map((x) => [x.title, x.date]), [["曾有完成记录的普通任务", "2026-12-22"]]);
   });
 
-  test("non-repeating task with several completion records this week counts once, not once per record", () => {
+  test("ending record: records count once each and done_at is not added again", () => {
     const w = weekInfo(at("2026-12-22"));
-    const plain = {
-      id: "many1", title: "从重复改成普通的任务", folder_id: null,
+    const task = {
+      id: "end1", title: "结束一次性完成的任务", folder_id: null,
       done_at: Date.parse("2026-12-22T21:00:00"), dropped: false,
       due: { date: "2026-12-22" }, created_at: 1,
     };
     const r = buildReport(
       source({
-        tasks: [plain],
+        tasks: [task],
         completions: [
-          { task_id: "many1", done: "2026-12-21" },
-          { task_id: "many1", done: "2026-12-22" },
-          { task_id: "many1", done: "2026-12-22" },
+          { task_id: "end1", due: "2026-12-21", done: "2026-12-21", again: 0 },
+          { task_id: "end1", due: "2026-12-22", done: "2026-12-22", again: 0 },
         ],
       }),
       w, baseConfig(), null, null, at("2026-12-22"),
     );
-    assert.equal(r.completed.length, 1);
-    assert.equal(r.completed[0].date, "2026-12-22");
+    assert.deepEqual(r.completed.map((x) => x.date), ["2026-12-21", "2026-12-22"]);
   });
 
-  test("dropped tasks never count, even if they have completion records", () => {
+  test("records plus done_at both count when the task's current due has no ending record", () => {
     const w = weekInfo(at("2026-12-22"));
-    const dropped = {
-      id: "drop1", title: "已放弃的重复任务", folder_id: null, done_at: null, dropped: true,
-      due: { date: "2026-12-22", repeat: { every: 1, unit: "day" } }, created_at: 1,
+    const task = {
+      id: "both1", title: "旧记录加一次完成的任务", folder_id: null,
+      done_at: Date.parse("2026-12-22T21:00:00"), dropped: false,
+      due: { date: "2026-12-23" }, created_at: 1,
     };
     const r = buildReport(
-      source({ tasks: [dropped], completions: [{ task_id: "drop1", done: "2026-12-22" }] }),
+      source({
+        tasks: [task],
+        completions: [
+          { task_id: "both1", due: "2026-12-21", done: "2026-12-21", again: 0 },
+          { task_id: "both1", due: "2026-12-22", done: "2026-12-22", again: 0 },
+        ],
+      }),
+      w, baseConfig(), null, null, at("2026-12-22"),
+    );
+    // Mirrors NextTodo's own recap: two records this week plus the final done_at (no ending record).
+    assert.deepEqual(r.completed.map((x) => x.date), ["2026-12-21", "2026-12-22", "2026-12-22"]);
+  });
+
+  test("a task given up is not counted via done_at", () => {
+    const w = weekInfo(at("2026-12-22"));
+    const dropped = {
+      id: "drop1", title: "已放弃的任务", folder_id: null,
+      done_at: Date.parse("2026-12-22T10:00:00"), dropped: true,
+      due: { date: "2026-12-22" }, created_at: 1,
+    };
+    const r = buildReport(
+      source({ tasks: [dropped] }),
       w, baseConfig(), null, null, at("2026-12-22"),
     );
     assert.equal(r.completed.length, 0);
+  });
+
+  test("earlier completion records still count after a task is given up", () => {
+    const w = weekInfo(at("2026-12-22"));
+    const dropped = {
+      id: "drop2", title: "做过后放弃的重复任务", folder_id: null, done_at: null, dropped: true,
+      due: { date: "2026-12-22", repeat: { every: 1, unit: "day" } }, created_at: 1,
+    };
+    const r = buildReport(
+      source({ tasks: [dropped], completions: [{ task_id: "drop2", due: "2026-12-22", done: "2026-12-22", again: 0 }] }),
+      w, baseConfig(), null, null, at("2026-12-22"),
+    );
+    assert.deepEqual(r.completed.map((x) => [x.title, x.date]), [["做过后放弃的重复任务", "2026-12-22"]]);
   });
 
   test("do-now and unfinished split by whether a start date is set, ignoring whether it arrived", () => {

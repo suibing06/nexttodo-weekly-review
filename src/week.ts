@@ -33,7 +33,14 @@ export type TaskLike = {
   created_at: number;
 };
 export type FolderLike = { id: string; name: string; parent_id: string | null };
-export type CompletionLike = { task_id: string; done: string; deleted?: boolean };
+export type CompletionLike = {
+  task_id: string;
+  done: string;
+  /** The occurrence's due date; with `again` it identifies the completion that ended a repeat. */
+  due?: string;
+  again?: number;
+  deleted?: boolean;
+};
 export type ReportSource = {
   tasks: TaskLike[];
   folders: FolderLike[];
@@ -172,25 +179,41 @@ export function buildReport(
   const today = dateKey(now);
 
   const completed: ReportLine[] = [];
-  // Official recap rule: a repeating task counts from its per-occurrence completion records;
-  // a non-repeating task counts from `done_at`. "Repeating" is judged by the task's *current*
-  // repeat setting — NOT by whether it has completion records, because a task that used to
-  // repeat keeps its old records after the repeat is removed (or when the final completion
-  // ends the repeat, which adds `done_at` and no new record).
-  const isRepeating = (task: TaskLike): boolean => Boolean(task.due?.repeat);
+  // Mirrors NextTodo's own recap (apps/web/src/domain/recap.ts, crates/core/src/recap.rs):
+  // 1) every non-deleted completion record of a live, in-scope task counts on its `done` day;
+  // 2) a task's `done_at` also counts once unless its final completion is already represented by
+  //    its ending record — the latest-`again` completion whose `due` equals the task's current due
+  //    date. That is how a task that ended a repeat is counted once per occurrence, not twice.
+  const byTask = new Map<string, CompletionLike[]>();
+  for (const c of source.completions) {
+    const list = byTask.get(c.task_id);
+    if (list) list.push(c);
+    else byTask.set(c.task_id, [c]);
+  }
+  const endingRecord = (task: TaskLike): CompletionLike | undefined => {
+    if (task.done_at === null || task.dropped) return undefined;
+    const due = task.due?.date;
+    if (!due) return undefined;
+    let best: CompletionLike | undefined;
+    for (const r of byTask.get(task.id) ?? []) {
+      if (r.due === due && (!best || (r.again ?? 0) > (best.again ?? 0))) best = r;
+    }
+    return best?.deleted === true ? undefined : best;
+  };
+
   for (const c of source.completions) {
     // Deleted completion records are kept by the host so the next occurrence keeps its number;
     // they are not counted as finished work (official API semantics).
     if (c.deleted === true) continue;
     if (c.done < info.startKey || c.done >= info.endKey) continue;
     const t = tasks.get(c.task_id);
-    // A record of a deleted task, or of a task that no longer repeats, is history — not this week.
-    if (!t || t.dropped || !isRepeating(t)) continue;
+    // A record of a deleted task cannot be attributed to a folder or to this week's work.
+    if (!t) continue;
     if (!inScope(t, scope)) continue;
     completed.push({ folder: folderOf(t.folder_id, names), title: t.title, date: c.done });
   }
   for (const task of source.tasks) {
-    if (task.dropped || task.done_at === null || isRepeating(task)) continue;
+    if (task.dropped || task.done_at === null || endingRecord(task)) continue;
     const done = dateKey(new Date(task.done_at));
     if (done < info.startKey || done >= info.endKey) continue;
     if (!inScope(task, scope)) continue;

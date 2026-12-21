@@ -28,8 +28,8 @@ const { check, done } = reporter();
     completedText,
   );
   check(
-    "non-repeating task with several records counts once, not once per record",
-    /多次完成记录的普通任务\s*1 次/.test(completedText),
+    "ending record: repeated records count, done_at is not added again",
+    /多次完成记录的普通任务\s*2 次/.test(completedText),
     completedText,
   );
   check("repeating task counts its completion records", /每日打卡\s*2 次/.test(completedText), completedText);
