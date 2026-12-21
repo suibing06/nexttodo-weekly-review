@@ -12,9 +12,10 @@ Both are real NextTodo screens. Interface labels and the review copy on the card
 
 ## Features
 
-- **One click**: generate a readable card — a one-line summary, three numbers (done / in progress / overdue), and two plain-language paragraphs ("How it went" and "What to watch next week"). Repeated chores merge into one line with a count and date span. Deleted completion records are not counted, per the official API.
+- **One click**: generate a readable card — a one-line summary, three numbers (done / in progress / overdue), and two plain-language paragraphs ("How it went" and "What to watch next week"). Repeated chores merge into one line with a count and date span. Deleted completion records are not counted, per the official API. Both plain-task finishes (stored in `done_at`) and repeating-task finishes (one record per occurrence in `completions`) are counted, without double-counting the same task.
 - **To do next week**: a fixed card under "Done this week" lists tasks due next week (the same source as the Markdown's third section); it hides itself when there is nothing due next week.
-- **Still in progress (optional)**: the card of unfinished tasks from this week is hidden by default. Turn on "Show 'Still in progress'" in settings to display it. The in-progress and overdue numbers at the top always count, regardless of the switch.
+- **Do now (optional, off by default)**: unfinished tasks whose start day has arrived (or has no start) and that are not overdue. Turn on "Show 'Do now'" in settings.
+- **Unfinished tasks (optional, off by default)**: unfinished, non-dropped tasks from this week, including overdue and future-start ones. Turn on "Show 'Unfinished tasks'" in settings. Lines that also appear in "Do now" carry a "Do now" marker rather than being hidden. Both switches are independent; the three numbers at the top always count.
 - **Grouping and scope**: grouped by folder name; tasks without a folder go to "Uncategorized". Weeks start on Monday by default and can start on Sunday. Scope can be all tasks or one folder (with subfolders); when limited, a note says the data may be incomplete.
 - **AI recap (optional, off by default)**: one `nt.ai.complete()` call asks for `summary / highlights / risks / next_focus` JSON for the recap part of the report text. When on, task titles and dates are sent to the AI provider configured in NextTodo and billed by that provider. Rate limits or failures show a toast and keep the plain template.
 - **Copy and archive**: copies with `nt.device.copy` when available, otherwise selects a read-only textarea. Copied Markdown omits the `【未分类】` tag on uncategorized tasks by default (the on-page card never shows it); turn on "Show 'Uncategorized' prefix" in settings to keep it. Each week's structured summary is saved under `nt.storage` (`report:2026-W51`), about 2–5 KB; 12 weeks are kept by default, configurable to 4 / 12 / 24, older weeks are dropped.
@@ -29,7 +30,8 @@ Both are real NextTodo screens. Interface labels and the review copy on the card
 - Tone: formal / concise / casual (headings only)
 - AI recap: off by default; when on, task titles and dates are sent to your AI provider
 - Friday reminder: off by default; unavailable on the web
-- Show "Still in progress": off by default; when on, the report page shows this week's unfinished tasks
+- Show "Do now": off by default; when on, shows tasks already started and not overdue
+- Show "Unfinished tasks": off by default; when on, shows this week's unfinished tasks
 - Show "Uncategorized" prefix: off by default; when on, copied text keeps the `【未分类】` tag
 - Weeks to keep: 4 / 12 / 24 (12 by default)
 

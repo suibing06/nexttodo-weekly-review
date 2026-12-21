@@ -11,7 +11,12 @@ export type Text = {
   goodHeading: string;
   nextHeading: string;
   completedHeading: string;
+  noCompleted: string;
   nextTodoHeading: string;
+  noNextTodo: string;
+  nowHeading: string;
+  noNow: string;
+  doNowMark: string;
   activeHeading: string;
   showAll: (n: number) => string;
   moreActive: (n: number) => string;
@@ -46,6 +51,8 @@ export type Text = {
   reminder: string;
   reminderSub: string;
   reminderUnsupported: string;
+  showNow: string;
+  showNowSub: string;
   showActive: string;
   showActiveSub: string;
   showUncategorized: string;
@@ -66,8 +73,13 @@ const ZH: Text = {
   goodHeading: "做得怎么样",
   nextHeading: "下周该注意什么",
   completedHeading: "本周完成",
+  noCompleted: "暂无完成记录",
   nextTodoHeading: "下周待办",
-  activeHeading: "接下来要做",
+  noNextTodo: "暂无下周待办",
+  nowHeading: "现在能做",
+  noNow: "暂无现在能做的事",
+  doNowMark: "现在可做",
+  activeHeading: "未完成事项",
   showAll: (n: number) => `查看全部 ${n} 项`,
   moreActive: (n: number) => `另有 ${n} 项进行中`,
   metricDone: "本周完成",
@@ -101,7 +113,9 @@ const ZH: Text = {
   reminder: "每周五提醒",
   reminderSub: "周五 18:00 生成并通知；网页端不可用",
   reminderUnsupported: "当前设备不支持通知，已禁用",
-  showActive: "显示「接下来要做」",
+  showNow: "显示「现在能做」",
+  showNowSub: "显示开始时间已到、且未逾期的事项，默认关闭",
+  showActive: "显示「未完成事项」",
   showActiveSub: "在周报里显示本周未完成事项，默认关闭",
   showUncategorized: "显示「未分类」前缀",
   showUncategorizedSub: "复制周报文本时，未分类事项保留【未分类】前缀，默认关闭",
@@ -121,8 +135,13 @@ const EN: Text = {
   goodHeading: "How it went",
   nextHeading: "What to watch next week",
   completedHeading: "Done this week",
+  noCompleted: "Nothing completed yet",
   nextTodoHeading: "To do next week",
-  activeHeading: "Still in progress",
+  noNextTodo: "Nothing planned for next week",
+  nowHeading: "Do now",
+  noNow: "Nothing to do right now",
+  doNowMark: "Do now",
+  activeHeading: "Unfinished tasks",
   showAll: (n: number) => `View all ${n} items`,
   moreActive: (n: number) => `${n} more in progress`,
   metricDone: "Done",
@@ -156,7 +175,9 @@ const EN: Text = {
   reminder: "Friday reminder",
   reminderSub: "Generate and notify at 18:00 on Friday; unavailable on the web",
   reminderUnsupported: "Notifications are unavailable here; disabled",
-  showActive: "Show \"Still in progress\"",
+  showNow: "Show \"Do now\"",
+  showNowSub: "Show tasks already started and not overdue; off by default",
+  showActive: "Show \"Unfinished tasks\"",
   showActiveSub: "Show unfinished tasks from this week in the report; off by default",
   showUncategorized: "Show \"Uncategorized\" prefix",
   showUncategorizedSub: "Keep the 【未分类】 tag on uncategorized tasks in copied text; off by default",

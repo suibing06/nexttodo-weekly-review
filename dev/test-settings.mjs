@@ -32,13 +32,15 @@ const { check, done } = reporter();
   await page.locator("#ai").click();
   // Both display switches are off by default and can be turned on.
   check("show-in-progress switch defaults off", (await page.locator("#show-active").evaluate((el) => el.checked)) === false);
+  check("show-do-now switch defaults off", (await page.locator("#show-now").evaluate((el) => el.checked)) === false);
+  await page.locator("#show-now").click();
   check("show-uncategorized switch defaults off", (await page.locator("#show-uncategorized").evaluate((el) => el.checked)) === false);
   await page.locator("#show-active").click();
   await page.locator("#show-uncategorized").click();
   await page.locator("#save").click();
   await page.waitForTimeout(150);
   const saved = await page.evaluate(() => (window.__written || []).filter(([k]) => k === "reviewConfig").pop()?.[1]);
-  check("saved config round-trips the chosen values", saved && saved.scopeFolderId === "f3" && saved.weekStart === "sunday" && saved.tone === "concise" && saved.keepWeeks === 24 && saved.aiEnabled === true && saved.showActive === true && saved.showUncategorized === true, JSON.stringify(saved));
+  check("saved config round-trips the chosen values", saved && saved.scopeFolderId === "f3" && saved.weekStart === "sunday" && saved.tone === "concise" && saved.keepWeeks === 24 && saved.aiEnabled === true && saved.showNow === true && saved.showActive === true && saved.showUncategorized === true, JSON.stringify(saved));
   check("save shows a success toast", (await page.evaluate(() => window.__toasts || [])).some((t) => /已保存|Saved/.test(t)));
 
   await browser.close();

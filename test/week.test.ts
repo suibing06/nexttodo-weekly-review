@@ -123,6 +123,52 @@ describe("report data", () => {
     assert.deepEqual(r.next.map((x) => x.title), ["正常下周任务"]);
   });
 
+  test("plain tasks finished via done_at count as done; dropped ones do not", () => {
+    const w = weekInfo(at("2026-12-22"));
+    const plain = { id: "p1", title: "普通任务完成", folder_id: null, done_at: Date.parse("2026-12-22T10:00:00"), dropped: false, due: { date: "2026-12-22" }, created_at: 1 };
+    const givenUp = { id: "p2", title: "已放弃", folder_id: null, done_at: Date.parse("2026-12-23T10:00:00"), dropped: true, due: { date: "2026-12-23" }, created_at: 1 };
+    const lastWeek = { id: "p3", title: "上周完成", folder_id: null, done_at: Date.parse("2026-12-15T10:00:00"), dropped: false, due: null, created_at: 1 };
+    const r = buildReport(source({ tasks: [plain, givenUp, lastWeek] }), w, baseConfig(), null, null, at("2026-12-22"));
+    assert.deepEqual(r.completed.map((x) => [x.title, x.date]), [["普通任务完成", "2026-12-22"]]);
+    assert.ok(!r.active.some((x) => x.title === "普通任务完成"), "a finished task is not active");
+  });
+
+  test("repeating tasks are counted from completions only, never twice via done_at", () => {
+    const w = weekInfo(at("2026-12-22"));
+    const repeating = {
+      id: "r1", title: "每日打卡", folder_id: null,
+      done_at: Date.parse("2026-12-22T10:00:00"), dropped: false,
+      due: { date: "2026-12-22", repeat: { every: 1, unit: "day" } }, created_at: 1,
+    };
+    const r = buildReport(
+      source({ tasks: [repeating], completions: [
+        { task_id: "r1", due: "2026-12-22", done: "2026-12-22", again: 0 },
+        { task_id: "r1", due: "2026-12-23", done: "2026-12-23", again: 1 },
+      ] }),
+      w, baseConfig(), null, null, at("2026-12-22"),
+    );
+    // Two completion records = two finishes; done_at must not add a third.
+    assert.equal(r.completed.filter((x) => x.title === "每日打卡").length, 2);
+  });
+
+  test("do-now is a subset of unfinished tasks: start reached and not overdue", () => {
+    const w = weekInfo(at("2026-12-22"));
+    const mk = (id: string, title: string, start: string | null, due: string | null) => ({
+      id, title, folder_id: null, done_at: null, dropped: false, start,
+      due: due ? { date: due } : null, created_at: 1,
+    });
+    const tasks = [
+      mk("a", "无开始日且本周截止", null, "2026-12-24"),
+      mk("b", "开始日已到", "2026-12-20", "2026-12-25"),
+      mk("c", "开始日在未来", "2026-12-26", "2026-12-27"),
+      mk("d", "已逾期", null, "2026-12-19"),
+    ];
+    const r = buildReport(source({ tasks }), w, baseConfig(), null, null, at("2026-12-22"));
+    assert.deepEqual(r.now.map((x) => x.title), ["无开始日且本周截止", "开始日已到"]);
+    assert.deepEqual(r.active.map((x) => x.title), ["已逾期", "无开始日且本周截止", "开始日已到", "开始日在未来"]);
+    assert.ok(r.now.every((x) => x.taskId && r.active.some((a) => a.taskId === x.taskId)), "now is a subset of active");
+  });
+
   test("scope keeps descendants and marks the report incomplete", () => {
     const w = weekInfo(at("2026-12-18"));
     const withChild = [...tasks, { id: "t6", title: "子文件夹事项", folder_id: "f3", done_at: null, dropped: false, due: { date: "2026-12-24" }, created_at: 1 }];
@@ -277,5 +323,7 @@ describe("config normalization", () => {
     assert.equal(normalizeConfig({ showActive: true }).showActive, true);
     assert.equal(normalizeConfig({}).showUncategorized, false, "old saves hide the uncategorized prefix");
     assert.equal(normalizeConfig({ showUncategorized: true }).showUncategorized, true);
+    assert.equal(normalizeConfig({}).showNow, false, "old saves keep do-now hidden");
+    assert.equal(normalizeConfig({ showNow: true }).showNow, true);
   });
 });

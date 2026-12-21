@@ -39,8 +39,8 @@
       document.documentElement.lang = params.get("lang") || "zh";
 
       const F = (id, name, parent_id = null) => ({ id, name, parent_id });
-      const T = (id, title, folder_id, done_at, dropped, due, created_at = 1) => ({
-        id, title, folder_id, done_at, dropped, due: due ? { date: due } : null, created_at,
+      const T = (id, title, folder_id, done_at, dropped, due, created_at = 1, start = null) => ({
+        id, title, folder_id, done_at, dropped, start, due: due ? { date: due } : null, created_at,
       });
       // Dates are relative to today so the generated report always has data in its current week.
       const today = new Date();
@@ -58,12 +58,16 @@
         T("t5", "已完成但下周截止", "f1", 1, false, iso(9)),
         T("t6", "已删但下周截止", "f2", null, true, iso(10)),
         T("t7", "未分类的听书记录", null, 1, false, null),
+        // A plain task finished this week: completion lives in done_at, with no completion record.
+        T("t8", "普通完成的任务", "f1", Date.now(), false, iso(0)),
+        T("t9", "开始日在未来", "f1", null, false, iso(3), 1, iso(6)),
+        T("t10", "已逾期未完成", "f1", null, false, iso(-2)),
       ];
       if (params.has("empty")) tasks.length = 0;
       const completions = params.has("empty") ? [] : [
         { task_id: "t3", done: iso(0) },
         { task_id: "t1", done: iso(-2) },
-        { task_id: "t7", done: iso(-1) },
+        { task_id: "t7", done: iso(0) },
         { task_id: "gone", done: iso(-1), deleted: true },
       ];
       const data = {
@@ -88,16 +92,17 @@
       ];
       window.__historyCalls = [];
       const store = {};
-      if (params.has("showactive") || params.has("showuncategorized")) {
+      if (params.has("showactive") || params.has("showuncategorized") || params.has("shownow")) {
         store["reviewConfig"] = {
           weekStart: "monday", scopeFolderId: null, tone: "formal", aiEnabled: false, autoReminder: false,
-          showActive: params.has("showactive"), showUncategorized: params.has("showuncategorized"), keepWeeks: 12,
+          showNow: params.has("shownow"), showActive: params.has("showactive"),
+          showUncategorized: params.has("showuncategorized"), keepWeeks: 12,
         };
       }
       store["report:2026-W49"] = {
         key: "2026-W49", label: "2026-W49（12/01 - 12/07）", startKey: "2026-12-01", endKey: "2026-12-08",
         completed: [{ folder: "课程", title: "旧周任务", date: "2026-12-03" }],
-        active: [], next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
+        now: [], active: [], next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
       };
       // A current-week report so the Next panel has a count to show on first paint.
       const cwKey = (() => {
@@ -111,7 +116,7 @@
       store[`report:${cwKey}`] = {
         key: cwKey, label: cwKey, startKey: iso(-7), endKey: iso(0),
         completed: [{ folder: "课程", title: "本周任务", date: iso(-1) }],
-        active: [{ folder: "课程", title: "进行中", date: iso(1) }],
+        now: [], active: [{ folder: "课程", title: "进行中", date: iso(1) }],
         next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
       };
 

@@ -11,7 +11,9 @@ export type ReportConfig = {
   tone: Tone;
   aiEnabled: boolean;
   autoReminder: boolean;
-  /** Show the in-progress card on the report page; off by default. */
+  /** Show the "currently doable" card on the report page; off by default. */
+  showNow: boolean;
+  /** Show the unfinished-tasks card on the report page; off by default. */
   showActive: boolean;
   /** Prefix uncategorized tasks with 【未分类】 in copied Markdown; off by default. */
   showUncategorized: boolean;
@@ -24,6 +26,8 @@ export type TaskLike = {
   folder_id: string | null;
   done_at: number | null;
   dropped: boolean;
+  /** Earliest day the task can be worked on; null or absent means no restriction. */
+  start?: string | null;
   due: { date: string } | null;
   created_at: number;
 };
@@ -43,6 +47,8 @@ export type ReportLine = {
   date?: string;
   overdueDays?: number;
   delayed?: boolean;
+  /** Task id, used to mark lines that also appear in the "do now" card. */
+  taskId?: string;
 };
 export type AiReview = {
   summary: string;
@@ -56,6 +62,8 @@ export type WeeklyReport = {
   startKey: string;
   endKey: string;
   completed: ReportLine[];
+  /** Unfinished tasks that can be acted on today (start reached, not overdue). */
+  now: ReportLine[];
   active: ReportLine[];
   next: ReportLine[];
   scopeLimited: boolean;
@@ -161,6 +169,9 @@ export function buildReport(
   const today = dateKey(now);
 
   const completed: ReportLine[] = [];
+  // `completions` only carries repeating tasks' individual finishes. Its ids mark those tasks so
+  // their `done_at` (when present) is not counted a second time below.
+  const repeatingIds = new Set(source.completions.filter((c) => c.deleted !== true).map((c) => c.task_id));
   for (const c of source.completions) {
     // Deleted completion records are kept by the host so the next occurrence keeps its number;
     // they are not counted as finished work (official API semantics).
@@ -177,6 +188,14 @@ export function buildReport(
       date: c.done,
     });
   }
+  // A plain task's finish lives in `done_at`, not in `completions`: count those too.
+  for (const task of source.tasks) {
+    if (task.dropped || task.done_at === null || repeatingIds.has(task.id)) continue;
+    const done = dateKey(new Date(task.done_at));
+    if (done < info.startKey || done >= info.endKey) continue;
+    if (!inScope(task, scope)) continue;
+    completed.push({ folder: folderOf(task.folder_id, names), title: task.title, date: done });
+  }
   completed.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || a.title.localeCompare(b.title));
 
   const active: ReportLine[] = source.tasks
@@ -191,8 +210,25 @@ export function buildReport(
         date: due,
         overdueDays: overdue,
         delayed: delayIds.has(t.id),
+        taskId: t.id,
       };
     })
+    .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
+
+  // "Do now": unfinished, start day reached (or unset), not overdue. Kept as a subset of `active`
+  // on purpose — the unfinished card marks these lines instead of hiding them.
+  const activeIds = new Set(active.map((line) => line.taskId));
+  const doNow: ReportLine[] = source.tasks
+    .filter((t) => activeIds.has(t.id))
+    .filter((t) => !t.start || t.start <= today)
+    .filter((t) => !t.due || t.due.date >= today)
+    .map((t) => ({
+      folder: folderOf(t.folder_id, names),
+      title: t.title,
+      date: t.due?.date,
+      delayed: delayIds.has(t.id),
+      taskId: t.id,
+    }))
     .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
 
   const next: ReportLine[] = source.tasks
@@ -212,6 +248,7 @@ export function buildReport(
     startKey: info.startKey,
     endKey: info.endKey,
     completed,
+    now: doNow,
     active,
     next,
     scopeLimited: scope !== null,

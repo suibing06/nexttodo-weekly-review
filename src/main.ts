@@ -23,6 +23,8 @@ const reportText = $<HTMLTextAreaElement>("#report-text");
 const completedList = $("#completed-list");
 const nextTodoList = $("#next-todo-list");
 const nextTodoCard = $("#next-todo-card");
+const nowCard = $("#now-card");
+const nowList = $("#now-list");
 const activeCard = $("#active-card");
 const activeList = $("#active-list");
 const showAll = $<HTMLButtonElement>("#show-all");
@@ -33,6 +35,7 @@ let current: WeeklyReport | null = null;
 let summary: CardSummary | null = null;
 let allDone = false;
 let allActive = false;
+let showNow = false;
 let showActive = false;
 
 function labels() {
@@ -45,6 +48,7 @@ function labels() {
   $("#next-heading").textContent = t.nextHeading;
   $("#completed-heading").textContent = t.completedHeading;
   $("#next-todo-heading").textContent = t.nextTodoHeading;
+  $("#now-heading").textContent = t.nowHeading;
   $("#active-heading").textContent = t.activeHeading;
   $("#done-label").textContent = t.metricDone;
   $("#active-label").textContent = t.metricActive;
@@ -67,7 +71,7 @@ function activeMeta(line: MergedLine): string {
   return line.last ? `截止 ${line.last.slice(5).replace("-", "/")}` : "";
 }
 
-function renderRows(container: HTMLElement, lines: MergedLine[], showFolders: boolean, kind: "done" | "active", t: ReturnType<typeof say>) {
+function renderRows(container: HTMLElement, lines: MergedLine[], showFolders: boolean, kind: "done" | "active", t: ReturnType<typeof say>, markTitles?: ReadonlySet<string>) {
   container.replaceChildren(
     ...lines.map((line) => {
       const row = document.createElement("div");
@@ -78,7 +82,12 @@ function renderRows(container: HTMLElement, lines: MergedLine[], showFolders: bo
       const meta = document.createElement("span");
       meta.className = "meta";
       meta.textContent = kind === "done" ? doneMeta(line, t) : activeMeta(line);
-      row.append(name, meta);
+      if (markTitles?.has(line.title)) {
+        const mark = document.createElement("span");
+        mark.className = "do-now-mark";
+        mark.textContent = t.doNowMark;
+        row.append(name, mark, meta);
+      } else row.append(name, meta);
       return row;
     }),
   );
@@ -100,21 +109,47 @@ function renderCard() {
   const doneMerged = mergeLines(current.completed);
   const showFolders = needsFolderLabel(current.completed);
   const doneShown = allDone ? doneMerged : doneMerged.slice(0, 5);
-  renderRows(completedList, doneShown, showFolders, "done", t);
+  if (doneShown.length) renderRows(completedList, doneShown, showFolders, "done", t);
+  else {
+    const empty = document.createElement("div");
+    empty.className = "row empty-row";
+    empty.textContent = t.noCompleted;
+    completedList.replaceChildren(empty);
+  }
   showAll.hidden = doneMerged.length <= 5;
   showAll.textContent = t.showAll(current.completed.length);
 
   // Next week's tasks are always shown, right under "done this week".
   const nextMerged = mergeLines(current.next);
-  renderRows(nextTodoList, nextMerged, needsFolderLabel(current.next), "active", t);
-  nextTodoCard.hidden = nextMerged.length === 0;
+  if (nextMerged.length) renderRows(nextTodoList, nextMerged, needsFolderLabel(current.next), "active", t);
+  else {
+    const empty = document.createElement("div");
+    empty.className = "row empty-row";
+    empty.textContent = t.noNextTodo;
+    nextTodoList.replaceChildren(empty);
+  }
+  nextTodoCard.hidden = false;
 
-  // The in-progress card is opt-in (off by default); the three numbers still include it.
+  // The "do now" card is opt-in; it is a subset of unfinished tasks, marked in that card below.
+  const nowMerged = mergeLines(current.now ?? []);
+  const nowTitles = new Set(nowMerged.map((line) => line.title));
+  nowCard.hidden = !showNow;
+  if (showNow) {
+    if (nowMerged.length) renderRows(nowList, nowMerged, needsFolderLabel(current.now), "active", t);
+    else {
+      const empty = document.createElement("div");
+      empty.className = "row empty-row";
+      empty.textContent = t.noNow;
+      nowList.replaceChildren(empty);
+    }
+  }
+
+  // The unfinished card is opt-in (off by default); the three numbers still include it.
   activeCard.hidden = !showActive;
   const activeShowFolders = needsFolderLabel(current.active);
   const urgent = summary.urgent;
   const activeShown = allActive ? [...urgent, ...summary.quiet] : urgent;
-  renderRows(activeList, activeShown, activeShowFolders, "active", t);
+  renderRows(activeList, activeShown, activeShowFolders, "active", t, nowTitles);
   showRest.hidden = allActive || summary.quietCount <= 0;
   showRest.textContent = t.moreActive(summary.quietCount);
 }
@@ -162,6 +197,7 @@ async function runGenerate(date?: Date, range?: Parameters<typeof generateReport
   generate.textContent = t.generating;
   try {
     const config = await readConfig();
+    showNow = config.showNow;
     showActive = config.showActive;
     const result = await generateReport(config, langOf(), date, range);
     show(result.report, result.markdown);
@@ -218,14 +254,18 @@ function selectText() {
 
 labels();
 void (async () => {
-  showActive = (await readConfig()).showActive;
+  const config = await readConfig();
+    showNow = config.showNow;
+    showActive = config.showActive;
   const items = await refreshHistory();
   if (items.length) await viewHistory(items[0]);
 })();
 nt.on("context", () => {
   labels();
   void (async () => {
-    showActive = (await readConfig()).showActive;
+    const config = await readConfig();
+    showNow = config.showNow;
+    showActive = config.showActive;
     renderCard();
   })();
 });
