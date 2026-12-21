@@ -34,7 +34,6 @@ let busy = false;
 let current: WeeklyReport | null = null;
 let summary: CardSummary | null = null;
 let allDone = false;
-let allActive = false;
 let showNow = false;
 let showActive = false;
 
@@ -71,7 +70,7 @@ function activeMeta(line: MergedLine): string {
   return line.last ? `截止 ${line.last.slice(5).replace("-", "/")}` : "";
 }
 
-function renderRows(container: HTMLElement, lines: MergedLine[], showFolders: boolean, kind: "done" | "active", t: ReturnType<typeof say>, markTitles?: ReadonlySet<string>) {
+function renderRows(container: HTMLElement, lines: MergedLine[], showFolders: boolean, kind: "done" | "active", t: ReturnType<typeof say>) {
   container.replaceChildren(
     ...lines.map((line) => {
       const row = document.createElement("div");
@@ -82,12 +81,7 @@ function renderRows(container: HTMLElement, lines: MergedLine[], showFolders: bo
       const meta = document.createElement("span");
       meta.className = "meta";
       meta.textContent = kind === "done" ? doneMeta(line, t) : activeMeta(line);
-      if (markTitles?.has(line.title)) {
-        const mark = document.createElement("span");
-        mark.className = "do-now-mark";
-        mark.textContent = t.doNowMark;
-        row.append(name, mark, meta);
-      } else row.append(name, meta);
+      row.append(name, meta);
       return row;
     }),
   );
@@ -130,9 +124,8 @@ function renderCard() {
   }
   nextTodoCard.hidden = false;
 
-  // The "do now" card is opt-in; it is a subset of unfinished tasks, marked in that card below.
+  // The "do now" card is opt-in: unfinished tasks that have a start date.
   const nowMerged = mergeLines(current.now ?? []);
-  const nowTitles = new Set(nowMerged.map((line) => line.title));
   nowCard.hidden = !showNow;
   if (showNow) {
     if (nowMerged.length) renderRows(nowList, nowMerged, needsFolderLabel(current.now), "active", t);
@@ -144,14 +137,18 @@ function renderCard() {
     }
   }
 
-  // The unfinished card is opt-in (off by default); the three numbers still include it.
+  // The unfinished card is opt-in: unfinished tasks without a start date.
   activeCard.hidden = !showActive;
-  const activeShowFolders = needsFolderLabel(current.active);
-  const urgent = summary.urgent;
-  const activeShown = allActive ? [...urgent, ...summary.quiet] : urgent;
-  renderRows(activeList, activeShown, activeShowFolders, "active", t, nowTitles);
-  showRest.hidden = allActive || summary.quietCount <= 0;
-  showRest.textContent = t.moreActive(summary.quietCount);
+  const noStart = current.unfinished ?? [];
+  const noStartMerged = mergeLines(noStart);
+  if (noStartMerged.length) renderRows(activeList, noStartMerged, needsFolderLabel(noStart), "active", t);
+  else {
+    const empty = document.createElement("div");
+    empty.className = "row empty-row";
+    empty.textContent = t.noCompleted;
+    activeList.replaceChildren(empty);
+  }
+  showRest.hidden = true;
 }
 
 function show(reportValue: WeeklyReport, markdown: string) {
@@ -223,11 +220,6 @@ showAll.addEventListener("click", () => {
   allDone = !allDone;
   renderCard();
 });
-showRest.addEventListener("click", () => {
-  allActive = true;
-  renderCard();
-});
-
 copy.addEventListener("click", () => {
   const text = reportText.value;
   const device = nt.device;

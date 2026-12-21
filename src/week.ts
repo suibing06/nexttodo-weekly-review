@@ -62,8 +62,10 @@ export type WeeklyReport = {
   startKey: string;
   endKey: string;
   completed: ReportLine[];
-  /** Unfinished tasks that can be acted on today (start reached, not overdue). */
+  /** Unfinished tasks with a start date set, regardless of whether it has arrived. */
   now: ReportLine[];
+  /** Unfinished tasks without a start date. */
+  unfinished: ReportLine[];
   active: ReportLine[];
   next: ReportLine[];
   scopeLimited: boolean;
@@ -215,17 +217,29 @@ export function buildReport(
     })
     .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
 
-  // "Do now": unfinished, start day reached (or unset), not overdue. Kept as a subset of `active`
-  // on purpose — the unfinished card marks these lines instead of hiding them.
+  // Two mutually exclusive views of the unfinished tasks: with vs without a start date.
+  // Whether the start date has arrived is deliberately ignored — that is the host's "next" rule.
   const activeIds = new Set(active.map((line) => line.taskId));
   const doNow: ReportLine[] = source.tasks
     .filter((t) => activeIds.has(t.id))
-    .filter((t) => !t.start || t.start <= today)
-    .filter((t) => !t.due || t.due.date >= today)
+    .filter((t) => Boolean(t.start))
     .map((t) => ({
       folder: folderOf(t.folder_id, names),
       title: t.title,
       date: t.due?.date,
+      delayed: delayIds.has(t.id),
+      taskId: t.id,
+    }))
+    .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
+
+  const noStart: ReportLine[] = source.tasks
+    .filter((t) => activeIds.has(t.id))
+    .filter((t) => !t.start)
+    .map((t) => ({
+      folder: folderOf(t.folder_id, names),
+      title: t.title,
+      date: t.due?.date,
+      overdueDays: t.due && t.due.date < today ? daysBetween(t.due.date, today) : undefined,
       delayed: delayIds.has(t.id),
       taskId: t.id,
     }))
@@ -249,6 +263,7 @@ export function buildReport(
     endKey: info.endKey,
     completed,
     now: doNow,
+    unfinished: noStart,
     active,
     next,
     scopeLimited: scope !== null,

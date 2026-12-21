@@ -102,7 +102,7 @@
       store["report:2026-W49"] = {
         key: "2026-W49", label: "2026-W49（12/01 - 12/07）", startKey: "2026-12-01", endKey: "2026-12-08",
         completed: [{ folder: "课程", title: "旧周任务", date: "2026-12-03" }],
-        now: [], active: [], next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
+        now: [], unfinished: [], active: [], next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
       };
       // A current-week report so the Next panel has a count to show on first paint.
       const cwKey = (() => {
@@ -116,7 +116,7 @@
       store[`report:${cwKey}`] = {
         key: cwKey, label: cwKey, startKey: iso(-7), endKey: iso(0),
         completed: [{ folder: "课程", title: "本周任务", date: iso(-1) }],
-        now: [], active: [{ folder: "课程", title: "进行中", date: iso(1) }],
+        now: [], unfinished: [], active: [{ folder: "课程", title: "进行中", date: iso(1) }],
         next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
       };
 

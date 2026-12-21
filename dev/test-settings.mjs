@@ -33,6 +33,7 @@ const { check, done } = reporter();
   // Both display switches are off by default and can be turned on.
   check("show-in-progress switch defaults off", (await page.locator("#show-active").evaluate((el) => el.checked)) === false);
   check("show-do-now switch defaults off", (await page.locator("#show-now").evaluate((el) => el.checked)) === false);
+  check("switch sub copy is the simple wording", ((await page.locator("#show-now-sub").textContent()) || "").includes("已设开始时间") && ((await page.locator("#show-active-sub").textContent()) || "").includes("未设开始时间"));
   await page.locator("#show-now").click();
   check("show-uncategorized switch defaults off", (await page.locator("#show-uncategorized").evaluate((el) => el.checked)) === false);
   await page.locator("#show-active").click();

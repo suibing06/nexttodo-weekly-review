@@ -151,7 +151,7 @@ describe("report data", () => {
     assert.equal(r.completed.filter((x) => x.title === "每日打卡").length, 2);
   });
 
-  test("do-now is a subset of unfinished tasks: start reached and not overdue", () => {
+  test("do-now and unfinished split by whether a start date is set, ignoring whether it arrived", () => {
     const w = weekInfo(at("2026-12-22"));
     const mk = (id: string, title: string, start: string | null, due: string | null) => ({
       id, title, folder_id: null, done_at: null, dropped: false, start,
@@ -164,9 +164,9 @@ describe("report data", () => {
       mk("d", "已逾期", null, "2026-12-19"),
     ];
     const r = buildReport(source({ tasks }), w, baseConfig(), null, null, at("2026-12-22"));
-    assert.deepEqual(r.now.map((x) => x.title), ["无开始日且本周截止", "开始日已到"]);
-    assert.deepEqual(r.active.map((x) => x.title), ["已逾期", "无开始日且本周截止", "开始日已到", "开始日在未来"]);
-    assert.ok(r.now.every((x) => x.taskId && r.active.some((a) => a.taskId === x.taskId)), "now is a subset of active");
+    assert.deepEqual(r.now.map((x) => x.title), ["开始日已到", "开始日在未来"], "start date set, regardless of arrival");
+    assert.deepEqual(r.unfinished.map((x) => x.title), ["已逾期", "无开始日且本周截止"], "no start date");
+    assert.equal(r.now.length + r.unfinished.length, r.active.length, "the two views partition active");
   });
 
   test("scope keeps descendants and marks the report incomplete", () => {

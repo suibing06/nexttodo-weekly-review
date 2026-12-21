@@ -63,14 +63,16 @@ const { check, done } = reporter();
 }
 
 {
-  // With both switches on: do-now appears, unfinished appears, and overlapping lines are marked.
+  // With both switches on: do-now = tasks with a start date, unfinished = tasks without one.
   const { browser, page, errors } = await open("index", "shownow=1&showactive=1");
   await page.locator("#generate").click();
   await page.waitForTimeout(400);
+  const nowText = (await page.locator("#now-list").textContent()) || "";
+  const unfinishedText = (await page.locator("#active-list").textContent()) || "";
   check("do-now card shows when its switch is on", (await page.locator("#now-card").isVisible()) === true);
   check("unfinished card shows when its switch is on", (await page.locator("#active-card").isVisible()) === true);
-  check("do-now lists only actionable tasks", ((await page.locator("#now-list").textContent()) || "").includes("复习考试") && !((await page.locator("#now-list").textContent()) || "").includes("开始日在未来") && !((await page.locator("#now-list").textContent()) || "").includes("已逾期未完成"));
-  check("unfinished card marks a do-now line", (await page.locator("#active-list .do-now-mark").count()) > 0);
+  check("do-now lists tasks with a start date, even if future", nowText.includes("开始日在未来") && !nowText.includes("已逾期未完成"));
+  check("unfinished lists tasks without a start date, including overdue", unfinishedText.includes("已逾期未完成") && !unfinishedText.includes("开始日在未来"));
   check("four-card page renders without errors", errors.length === 0, errors.join(" | "));
   await browser.close();
 }
