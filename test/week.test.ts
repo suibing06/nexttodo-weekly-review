@@ -2,7 +2,18 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { normalizeConfig, defaultConfig } from "../src/config.ts";
-import { cardSummary, expireWeeks, mergeLines, needsFolderLabel, plainTitle, spanText, weekInfo, weekInfoFromReport, buildReport, markdownReport, type ReportConfig, type ReportSource, type WeeklyReport } from "../src/week.ts";
+import {
+  buildReport,
+  cardSummary,
+  expireWeeks,
+  markdownReport,
+  resolveWeekStart,
+  weekInfo,
+  weekInfoFromReport,
+  type ReportConfig,
+  type ReportSource,
+  type WeeklyReport,
+} from "../src/week.ts";
 
 const baseConfig = (over: Partial<ReportConfig> = {}): ReportConfig => ({ ...defaultConfig(), ...over });
 const source = (over: Partial<ReportSource> = {}): ReportSource => ({
@@ -31,12 +42,10 @@ describe("week ranges", () => {
   });
 
   test("Sunday start on a Sunday contains that same day (not the previous week)", () => {
-    // Bug 1: a Sunday-generated report used to cover 12/13–12/19, excluding today.
     const w = weekInfo(at("2026-12-20"), "sunday");
     assert.equal(w.startKey, "2026-12-20");
     assert.equal(w.endKey, "2026-12-27");
     assert.ok(w.startKey <= "2026-12-20" && "2026-12-20" < w.endKey);
-    // ISO key still follows the ISO week, independent of the chosen start day.
     assert.equal(w.key, "2026-W51");
   });
 
@@ -53,7 +62,6 @@ describe("week ranges", () => {
   });
 
   test("weekInfoFromReport restores the exact stored range regardless of first day", () => {
-    // Bug 2: regenerating a Sunday-start report under a Monday config used to shift back a week.
     const stored = weekInfo(at("2026-12-20"), "sunday");
     const asReport = { ...stored, completed: [], active: [], next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1 } as WeeklyReport;
     const restored = weekInfoFromReport(asReport);
@@ -62,6 +70,24 @@ describe("week ranges", () => {
     assert.equal(restored.nextKey, stored.nextKey);
     assert.equal(restored.key, stored.key);
     assert.equal(restored.label, stored.label);
+  });
+});
+
+describe("week start setting", () => {
+  test("follow takes NextTodo's first day; explicit choices win", () => {
+    assert.equal(resolveWeekStart("follow", "sunday"), "sunday");
+    assert.equal(resolveWeekStart("follow", "monday"), "monday");
+    assert.equal(resolveWeekStart("follow", undefined), "monday");
+    assert.equal(resolveWeekStart("monday", "sunday"), "monday");
+    assert.equal(resolveWeekStart("sunday", "monday"), "sunday");
+  });
+
+  test("default config follows NextTodo; old configs keep their explicit day", () => {
+    assert.equal(defaultConfig().weekStart, "follow");
+    assert.equal(normalizeConfig({}).weekStart, "follow");
+    assert.equal(normalizeConfig({ weekStart: "sunday" }).weekStart, "sunday");
+    assert.equal(normalizeConfig({ weekStart: "monday" }).weekStart, "monday");
+    assert.equal(normalizeConfig({ weekStart: "bad" }).weekStart, "follow");
   });
 });
 
@@ -106,12 +132,12 @@ describe("report data", () => {
   test("active excludes completed, dropped and tasks created after the week; next week is separate", () => {
     const w = weekInfo(at("2026-12-18"));
     const r = buildReport(source({ tasks, folders }), w, baseConfig(), null, null, at("2026-12-18"));
-    assert.deepEqual(r.active.map((x) => x.title), ["完成小组作业初稿", "复习期末考试", "根目录事项", "下周才建"].filter((t) => t !== "下周才建"));
+    assert.deepEqual(r.active.map((x) => x.title), ["完成小组作业初稿", "复习期末考试", "根目录事项"]);
     assert.deepEqual(r.next.map((x) => x.title), ["复习期末考试", "根目录事项"]);
     assert.equal(r.active.find((x) => x.title === "复习期末考试")?.overdueDays, undefined);
   });
 
-  test("next week excludes completed and dropped tasks (bug 3)", () => {
+  test("next week excludes completed and dropped tasks", () => {
     const w = weekInfo(at("2026-12-18"));
     const mixed = [
       { id: "n1", title: "正常下周任务", folder_id: null, done_at: null, dropped: false, due: { date: "2026-12-22" }, created_at: 1 },
@@ -146,7 +172,6 @@ describe("report data", () => {
       ] }),
       w, baseConfig(), null, null, at("2026-12-22"),
     );
-    // Two completion records = two finishes; done_at must not add a third.
     assert.equal(r.completed.filter((x) => x.title === "每日打卡").length, 2);
   });
 
@@ -160,7 +185,6 @@ describe("report data", () => {
     const r = buildReport(
       source({
         tasks: [plain],
-        // The task used to repeat and keeps old records, but the final completion is only in done_at.
         completions: [{ task_id: "old1", done: "2026-12-01" }, { task_id: "old1", done: "2026-12-08" }],
       }),
       w, baseConfig(), null, null, at("2026-12-22"),
@@ -205,7 +229,6 @@ describe("report data", () => {
       }),
       w, baseConfig(), null, null, at("2026-12-22"),
     );
-    // Mirrors NextTodo's own recap: two records this week plus the final done_at (no ending record).
     assert.deepEqual(r.completed.map((x) => x.date), ["2026-12-21", "2026-12-22", "2026-12-22"]);
   });
 
@@ -216,10 +239,7 @@ describe("report data", () => {
       done_at: Date.parse("2026-12-22T10:00:00"), dropped: true,
       due: { date: "2026-12-22" }, created_at: 1,
     };
-    const r = buildReport(
-      source({ tasks: [dropped] }),
-      w, baseConfig(), null, null, at("2026-12-22"),
-    );
+    const r = buildReport(source({ tasks: [dropped] }), w, baseConfig(), null, null, at("2026-12-22"));
     assert.equal(r.completed.length, 0);
   });
 
@@ -236,22 +256,49 @@ describe("report data", () => {
     assert.deepEqual(r.completed.map((x) => [x.title, x.date]), [["做过后放弃的重复任务", "2026-12-22"]]);
   });
 
-  test("do-now and unfinished split by whether a start date is set, ignoring whether it arrived", () => {
-    const w = weekInfo(at("2026-12-22"));
-    const mk = (id: string, title: string, start: string | null, due: string | null) => ({
-      id, title, folder_id: null, done_at: null, dropped: false, start,
-      due: due ? { date: due } : null, created_at: 1,
-    });
-    const tasks = [
-      mk("a", "无开始日且本周截止", null, "2026-12-24"),
-      mk("b", "开始日已到", "2026-12-20", "2026-12-25"),
-      mk("c", "开始日在未来", "2026-12-26", "2026-12-27"),
-      mk("d", "已逾期", null, "2026-12-19"),
+  test("panel progress = completions this week + unfinished due this week (W52 shape: 1 / 5)", () => {
+    const w = weekInfo(at("2026-12-21"));
+    // Mirrors the real W52 snapshot: #40 done once on 12/21 and again due 12/27; #44/#45 due 12/21;
+    // #47 due 12/23; #35/#52 overdue from earlier weeks (left out of the denominator).
+    const panelTasks = [
+      { id: "r40", title: "清理饮水机水槽", folder_id: null, done_at: null, dropped: false, due: { date: "2026-12-27", repeat: { every: 1, unit: "week" } }, created_at: 1 },
+      { id: "r44", title: "清游戏日常（上午）", folder_id: null, done_at: null, dropped: false, due: { date: "2026-12-21", repeat: { every: 1, unit: "day" } }, created_at: 1 },
+      { id: "r45", title: "清游戏日常（下午）", folder_id: null, done_at: null, dropped: false, due: { date: "2026-12-21", repeat: { every: 1, unit: "day" } }, created_at: 1 },
+      { id: "t47", title: "买牙膏", folder_id: null, done_at: null, dropped: false, due: { date: "2026-12-23" }, created_at: 1 },
+      { id: "t35", title: "复习会计p221页", folder_id: null, done_at: null, dropped: false, due: { date: "2026-12-14" }, created_at: 1 },
+      { id: "t52", title: "背英语作文模板", folder_id: null, done_at: null, dropped: false, due: { date: "2026-12-20" }, created_at: 1 },
     ];
-    const r = buildReport(source({ tasks }), w, baseConfig(), null, null, at("2026-12-22"));
-    assert.deepEqual(r.now.map((x) => x.title), ["开始日已到", "开始日在未来"], "start date set, regardless of arrival");
-    assert.deepEqual(r.unfinished.map((x) => x.title), ["已逾期", "无开始日且本周截止"], "no start date");
-    assert.equal(r.now.length + r.unfinished.length, r.active.length, "the two views partition active");
+    const r = buildReport(
+      source({
+        tasks: panelTasks,
+        completions: [{ task_id: "r40", due: "2026-12-21", done: "2026-12-21", again: 0 }],
+      }),
+      w, baseConfig(), null, null, at("2026-12-21"),
+    );
+    assert.deepEqual(r.progress, { done: 1, due: 4, total: 5 });
+    assert.equal(r.completed.length, 1);
+    assert.equal(r.active.length, 6);
+  });
+
+  test("panel progress counts an ordinary done_at finish once, not as due again", () => {
+    const w = weekInfo(at("2026-12-22"));
+    const plain = { id: "p1", title: "普通任务完成", folder_id: null, done_at: Date.parse("2026-12-22T10:00:00"), dropped: false, due: { date: "2026-12-22" }, created_at: 1 };
+    const r = buildReport(source({ tasks: [plain] }), w, baseConfig(), null, null, at("2026-12-22"));
+    assert.deepEqual(r.progress, { done: 1, due: 0, total: 1 });
+  });
+
+  test("panel progress ignores overdue items from earlier weeks and respects scope", () => {
+    const w = weekInfo(at("2026-12-21"));
+    const withChild = [
+      { id: "a", title: "本周截止未完成", folder_id: "f1", done_at: null, dropped: false, due: { date: "2026-12-23" }, created_at: 1 },
+      { id: "b", title: "上周逾期", folder_id: "f1", done_at: null, dropped: false, due: { date: "2026-12-13" }, created_at: 1 },
+      { id: "c", title: "子文件夹本周截止", folder_id: "f3", done_at: null, dropped: false, due: { date: "2026-12-24" }, created_at: 1 },
+      { id: "d", title: "根目录本周截止", folder_id: null, done_at: null, dropped: false, due: { date: "2026-12-25" }, created_at: 1 },
+    ];
+    const full = buildReport(source({ tasks: withChild, folders }), w, baseConfig(), null, null, at("2026-12-21"));
+    assert.deepEqual(full.progress, { done: 0, due: 3, total: 3 });
+    const scoped = buildReport(source({ tasks: withChild, folders }), w, baseConfig({ scopeFolderId: "f1" }), null, null, at("2026-12-21"));
+    assert.deepEqual(scoped.progress, { done: 0, due: 2, total: 2 });
   });
 
   test("scope keeps descendants and marks the report incomplete", () => {
@@ -276,8 +323,14 @@ describe("report data", () => {
     const w = weekInfo(at("2026-12-18"));
     const r = buildReport(source(), w, baseConfig());
     const md = markdownReport(r);
-    for (const part of ["# 周报 | 2026-W51", "## 一、本周完成（0）", "暂无记录", "## 二、进行中（0）", "## 三、下周计划（0）", "## 四、复盘（AI 生成）", "未启用 AI 复盘"]) {
+    // showActive is off by default: three sections, no "in progress" section.
+    for (const part of ["# 周报 | 2026-W51", "## 一、本周完成（0）", "暂无记录", "## 二、下周计划（0）", "## 三、复盘（AI 生成）", "未启用 AI 复盘"]) {
       assert.ok(md.includes(part), `missing ${part}`);
+    }
+    assert.ok(!md.includes("进行中"), md);
+    const withActive = markdownReport(r, "formal", false, true);
+    for (const part of ["## 二、进行中（0）", "## 三、下周计划（0）", "## 四、复盘（AI 生成）"]) {
+      assert.ok(withActive.includes(part), `missing ${part}`);
     }
   });
 
@@ -316,8 +369,9 @@ describe("report data", () => {
       null,
       at("2026-12-18"),
     );
-    const md = markdownReport(r, "concise");
+    const md = markdownReport(r, "concise", false, true);
     assert.ok(md.includes("## 一、完成（0）"));
+    assert.ok(md.includes("## 二、进行中（3）"));
     assert.ok(md.includes("曾调整截止"));
   });
 
@@ -327,25 +381,6 @@ describe("report data", () => {
 });
 
 describe("the readable card", () => {
-  test("repeated chores merge into one line with count and date span", () => {
-    const rows = [
-      { folder: "未分类", title: "清游戏日常（上午）", date: "2026-12-14" },
-      { folder: "未分类", title: "清游戏日常（下午）", date: "2026-12-15" },
-      { folder: "未分类", title: "清游戏日常（上午）", date: "2026-12-17" },
-    ];
-    const merged = mergeLines(rows);
-    assert.equal(merged.length, 1);
-    assert.equal(merged[0].title, "清游戏日常");
-    assert.equal(merged[0].count, 3);
-    assert.equal(spanText(merged[0]), "12/14–12/17");
-    assert.equal(plainTitle("做错题（复习）"), "做错题");
-  });
-
-  test("folder names are hidden when everything is uncategorized", () => {
-    assert.equal(needsFolderLabel([{ folder: "未分类", title: "a" }, { folder: "未分类", title: "b" }]), false);
-    assert.equal(needsFolderLabel([{ folder: "未分类", title: "a" }, { folder: "课程", title: "b" }]), true);
-  });
-
   test("card sentences follow the interface language", () => {
     const w = weekInfo(at("2026-12-18"));
     const r = buildReport(
@@ -362,7 +397,6 @@ describe("the readable card", () => {
     const zh = cardSummary(r, "zh");
     const en = cardSummary(r, "en");
     assert.ok(/这周|本周/.test(zh.headline + zh.good + zh.next));
-    // The task title stays as the user wrote it; only the surrounding copy switches language.
     const enCopy = (en.headline + en.good + en.next).replace(/取快递/g, "");
     assert.ok(!/[\u4e00-\u9fa5]/.test(enCopy), en.headline);
     assert.ok(/week|items|Done/i.test(enCopy));
@@ -398,6 +432,30 @@ describe("the readable card", () => {
       assert.ok(!/nt\.|API|Markdown|字段|规则|成功/.test(text), `no technical words in ${text}`);
     }
   });
+
+  test("card summary keeps exact titles and never merges (上午)/(下午)", () => {
+    const w = weekInfo(at("2026-12-18"));
+    const r = buildReport(
+      source({
+        tasks: [
+          { id: "a", title: "清游戏日常（上午）", folder_id: null, done_at: Date.parse("2026-12-15T10:00:00"), dropped: false, due: null, created_at: 1 },
+          { id: "b", title: "清游戏日常（上午）", folder_id: null, done_at: Date.parse("2026-12-16T10:00:00"), dropped: false, due: null, created_at: 1 },
+          { id: "c", title: "清游戏日常（下午）", folder_id: null, done_at: Date.parse("2026-12-17T10:00:00"), dropped: false, due: null, created_at: 1 },
+        ],
+        completions: [],
+      }),
+      w,
+      baseConfig(),
+      null,
+      null,
+      at("2026-12-18"),
+    );
+    const card = cardSummary(r);
+    assert.equal(card.completed, 3);
+    assert.ok(card.headline.includes("清游戏日常（上午）"), card.headline);
+    assert.ok(!card.headline.includes("清游戏日常」"), "must not strip the bracketed suffix");
+    assert.equal(r.completed.length, 3);
+  });
 });
 
 describe("config normalization", () => {
@@ -406,11 +464,11 @@ describe("config normalization", () => {
     assert.equal(normalizeConfig({ aiEnabled: true, autoReminder: true }, false).autoReminder, false);
     assert.equal(normalizeConfig({ keepWeeks: 24 }).keepWeeks, 24);
     assert.equal(normalizeConfig({ weekStart: "sunday", scopeFolderId: "f1" }).scopeFolderId, "f1");
-    assert.equal(normalizeConfig({}).showActive, false, "old saves keep the in-progress card hidden");
-    assert.equal(normalizeConfig({ showActive: true }).showActive, true);
     assert.equal(normalizeConfig({}).showUncategorized, false, "old saves hide the uncategorized prefix");
     assert.equal(normalizeConfig({ showUncategorized: true }).showUncategorized, true);
-    assert.equal(normalizeConfig({}).showNow, false, "old saves keep do-now hidden");
-    assert.equal(normalizeConfig({ showNow: true }).showNow, true);
+    // The removed v1 "do now" toggle is ignored; showActive is back but defaults to off.
+    assert.equal("showNow" in normalizeConfig({ showNow: true }), false);
+    assert.equal(normalizeConfig({}).showActive, false, "in progress / overdue is hidden by default");
+    assert.equal(normalizeConfig({ showActive: true }).showActive, true);
   });
 });

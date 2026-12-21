@@ -1,4 +1,5 @@
-// Report page: generate a card, copy Markdown, view history, regenerate, and show the card text.
+// Report page: completed rows are all expanded (no merge/collapse), active/next are direct rows,
+// copy Markdown, view history, regenerate.
 import { open, reporter } from "./smoke.mjs";
 
 const { check, done } = reporter();
@@ -7,9 +8,11 @@ const { check, done } = reporter();
   const { browser, page, errors } = await open("index");
   check("report page renders without page errors", errors.length === 0, errors.join(" | "));
   check("history list is pre-populated from storage", (await page.locator(".history-item").count()) >= 1);
-  check("in-progress card is hidden by default", (await page.locator("#active-card").isVisible()) === false);
-  check("do-now card is hidden by default", (await page.locator("#now-card").isVisible()) === false);
-  check("cards are titled 现在能做 / 未完成事项", ((await page.locator("#now-heading").textContent()) || "").trim() === "现在能做" && ((await page.locator("#active-heading").textContent()) || "").trim() === "未完成事项");
+  check("in-progress / overdue card is hidden by default", (await page.locator("#active-card").isVisible()) === false);
+  check("all three top numbers always stay visible", (await page.locator("#metric-done").isVisible()) && (await page.locator("#metric-active").isVisible()) && (await page.locator("#metric-overdue").isVisible()));
+  check("do-now card and its switch are gone", (await page.locator("#now-card").count()) === 0);
+  check("no merge/show-all button remains", (await page.locator("#show-all").count()) === 0 && (await page.locator("#show-rest").count()) === 0);
+  check("cards are titled 本周完成 / 未完成 / 逾期", ((await page.locator("#completed-heading").textContent()) || "").trim() === "本周完成" && ((await page.locator("#active-heading").textContent()) || "").trim() === "未完成 / 逾期");
   const nextHeading = (await page.locator("#next-todo-heading").textContent()) || "";
   check("next-todo card is titled", nextHeading.length > 0, nextHeading);
 
@@ -18,30 +21,34 @@ const { check, done } = reporter();
   await page.waitForTimeout(450);
   const headline = (await page.locator("#headline").textContent()) || "";
   check("generate fills a non-empty headline", headline.length > 0, headline);
-  const doneCount = (await page.locator("#done-count").textContent()) || "0";
-  check("completed metric is counted", Number(doneCount) >= 2, doneCount);
-  const completedText = (await page.locator("#completed-list").textContent()) || "";
+  const doneCount = Number((await page.locator("#done-count").textContent()) || "0");
+  check("completed metric is counted", doneCount >= 2, String(doneCount));
+  check("scope note stays hidden when the scope is all tasks", await page.locator("#scope-note").isHidden());
+
+  const rows = await page.locator("#completed-list .row .name").allTextContents();
+  check("completed list shows one row per completion (no collapse)", rows.length === doneCount, `${rows.length} rows vs metric ${doneCount}`);
+  const completedText = rows.join("\n");
   check("plain task finished via done_at appears in the done card", completedText.includes("普通完成的任务"), completedText);
+  check("legacy-record plain task still counts from done_at", completedText.includes("旧记录但今天完成的任务"), completedText);
+  check("ending record: repeated records count, done_at is not added again", rows.filter((t) => t.includes("多次完成记录的普通任务")).length === 2, completedText);
+  check("repeating task counts its completion records", rows.filter((t) => t.includes("每日打卡")).length === 2, completedText);
   check(
-    "legacy-record plain task still counts from done_at (missing-task regression)",
-    completedText.includes("旧记录但今天完成的任务"),
+    "different tasks with bracketed suffixes stay separate",
+    rows.filter((t) => t.includes("清游戏日常（上午）")).length === 1 && rows.filter((t) => t.includes("清游戏日常（下午）")).length === 1,
     completedText,
   );
-  check(
-    "ending record: repeated records count, done_at is not added again",
-    /多次完成记录的普通任务\s*2 次/.test(completedText),
-    completedText,
-  );
-  check("repeating task counts its completion records", /每日打卡\s*2 次/.test(completedText), completedText);
+  check("completed rows are grouped by day", (await page.locator("#completed-list .day-head").count()) >= 1);
+
   const md = await page.locator("#report-text").inputValue();
-  check("Markdown text has all four sections", ["# 周报", "一、", "二、", "三、", "四、"].every((s) => md.includes(s)), md.slice(0, 120));
+  check("default Markdown has three sections (no in-progress section)", ["# 周报", "一、", "二、", "三、"].every((s) => md.includes(s)) && !md.includes("二、进行中"), md.slice(0, 200));
   check("copied Markdown omits the uncategorized prefix by default", md.includes("未分类的听书记录") && !md.includes("【未分类】"), md.slice(0, 200));
+  check("Markdown lists every completion", md.split("## 二、")[0].includes("清游戏日常（上午）") && md.split("## 二、")[0].includes("清游戏日常（下午）"), md.slice(0, 400));
 
-  // Next-week section must not list the completed or dropped tasks (bug 3).
-  const third = md.split("## 三、")[1]?.split("## 四、")[0] || "";
-  check("next-week section excludes completed/dropped tasks", !third.includes("已完成但下周截止") && !third.includes("已删但下周截止"), third.slice(0, 160));
+  // Next-week section must not list the completed or dropped tasks.
+  const nextSection = md.split("## 二、")[1]?.split("## 三、")[0] || "";
+  check("next-week section excludes completed/dropped tasks", !nextSection.includes("已完成但下周截止") && !nextSection.includes("已删但下周截止"), nextSection.slice(0, 160));
 
-  // The on-page "下周待办" card lists next week's tasks (report.next), and stays visible.
+  // The on-page "下周待办" card lists next week's tasks.
   check("next-todo card is visible with a next-week task", (await page.locator("#next-todo-card").isVisible()) && (await page.locator("#next-todo-list").textContent()).includes("下周要交的表"), (await page.locator("#next-todo-list").textContent()) || "");
 
   // Copy writes the same text to the device clipboard.
@@ -60,28 +67,30 @@ const { check, done } = reporter();
 }
 
 {
-  // With the setting on, the in-progress card shows again and the next-todo card stays.
+  // With the setting on, the card, the two top numbers and the Markdown section all come back.
   const { browser, page, errors } = await open("index", "showactive=1");
   await page.locator("#generate").click();
   await page.waitForTimeout(400);
-  check("in-progress card shows when the setting is on", (await page.locator("#active-card").isVisible()) === true);
-  check("next-todo card still shows when in-progress is on", (await page.locator("#next-todo-card").isVisible()) === true);
-  check("toggled page renders without errors", errors.length === 0, errors.join(" | "));
+  check("in-progress / overdue card shows when the setting is on", (await page.locator("#active-card").isVisible()) === true);
+  const activeText = (await page.locator("#active-list").textContent()) || "";
+  check("unfinished card includes an overdue task", activeText.includes("已逾期未完成"), activeText);
+  check("unfinished card includes a future-start task", activeText.includes("开始日在未来"), activeText);
+  const md = await page.locator("#report-text").inputValue();
+  check("Markdown with the setting on has four sections", ["一、", "二、进行中", "三、", "四、"].every((s) => md.includes(s)), md.slice(0, 200));
+  const activeSection = md.split("## 二、进行中")[1]?.split("## 三、")[0] || "";
+  check("active Markdown section lists the overdue task", activeSection.includes("已逾期未完成"), activeSection.slice(0, 200));
+  check("showactive page renders without errors", errors.length === 0, errors.join(" | "));
   await browser.close();
 }
 
 {
-  // With both switches on: do-now = tasks with a start date, unfinished = tasks without one.
-  const { browser, page, errors } = await open("index", "shownow=1&showactive=1");
+  // Folder scope: the page must warn that the data may be incomplete.
+  const { browser, page, errors } = await open("index", "scope=f1");
   await page.locator("#generate").click();
   await page.waitForTimeout(400);
-  const nowText = (await page.locator("#now-list").textContent()) || "";
-  const unfinishedText = (await page.locator("#active-list").textContent()) || "";
-  check("do-now card shows when its switch is on", (await page.locator("#now-card").isVisible()) === true);
-  check("unfinished card shows when its switch is on", (await page.locator("#active-card").isVisible()) === true);
-  check("do-now lists tasks with a start date, even if future", nowText.includes("开始日在未来") && !nowText.includes("已逾期未完成"));
-  check("unfinished lists tasks without a start date, including overdue", unfinishedText.includes("已逾期未完成") && !unfinishedText.includes("开始日在未来"));
-  check("four-card page renders without errors", errors.length === 0, errors.join(" | "));
+  const note = (await page.locator("#scope-note").textContent()) || "";
+  check("scope note is shown when a folder scope is set", (await page.locator("#scope-note").isVisible()) && note.includes("当前仅统计所选文件夹"), note);
+  check("scoped page renders without errors", errors.length === 0, errors.join(" | "));
   await browser.close();
 }
 
@@ -97,23 +106,25 @@ const { check, done } = reporter();
 }
 
 {
-  // English interface: card copy is English too (after the language improvement).
+  // English interface: card copy is English too.
   const { browser, page, errors } = await open("index", "lang=en");
   await page.locator("#generate").click();
   await page.waitForTimeout(450);
   const good = (await page.locator("#good-text").textContent()) || "";
   check("English card headline text is English", /Done|This week|week|record/i.test(good), good);
+  check("English cards are titled", ((await page.locator("#active-heading").textContent()) || "").trim() === "Unfinished / overdue");
   check("English report page renders without errors", errors.length === 0, errors.join(" | "));
   await browser.close();
 }
 
 {
-  // Empty data still produces a complete template with no crash.
-  const { browser, page, errors } = await open("index", "empty=1");
+  // Empty data still produces a complete template with no crash (show the optional card too).
+  const { browser, page, errors } = await open("index", "empty=1&showactive=1");
   await page.locator("#generate").click();
   await page.waitForTimeout(400);
   check("empty data still generates a full template", ((await page.locator("#report-text").inputValue()) || "").includes("暂无记录"));
   check("empty done card shows a readable empty state", ((await page.locator("#completed-list").textContent()) || "").includes("暂无完成记录"));
+  check("empty unfinished card shows a readable empty state", ((await page.locator("#active-list").textContent()) || "").includes("暂无未完成事项"));
   check("next-todo card stays visible with an empty state when no tasks are due next week", (await page.locator("#next-todo-card").isVisible()) && ((await page.locator("#next-todo-list").textContent()) || "").includes("暂无下周待办"));
   check("empty data page renders without errors", errors.length === 0, errors.join(" | "));
   await browser.close();

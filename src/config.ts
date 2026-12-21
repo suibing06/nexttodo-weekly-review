@@ -1,15 +1,17 @@
 // Settings for the weekly report, stored under one key.
+import { normalizeReminderTime, normalizeReminderWeekday } from "./reminder.ts";
 import type { ReportConfig } from "./week.ts";
 
 export const CONFIG_KEY = "reviewConfig";
 
 export const defaultConfig = (): ReportConfig => ({
-  weekStart: "monday",
+  weekStart: "follow",
   scopeFolderId: null,
   tone: "formal",
   aiEnabled: false,
   autoReminder: false,
-  showNow: false,
+  reminderWeekday: 5,
+  reminderTime: "18:00",
   showActive: false,
   showUncategorized: false,
   keepWeeks: 12,
@@ -22,12 +24,13 @@ export function normalizeConfig(raw: unknown, canNotify = true): ReportConfig {
   const v = raw as Record<string, unknown>;
   const keep = v.keepWeeks === 4 || v.keepWeeks === 24 ? v.keepWeeks : 12;
   return {
-    weekStart: v.weekStart === "sunday" ? "sunday" : "monday",
+    weekStart: v.weekStart === "monday" || v.weekStart === "sunday" ? v.weekStart : "follow",
     scopeFolderId: typeof v.scopeFolderId === "string" && v.scopeFolderId ? v.scopeFolderId : null,
     tone: v.tone === "concise" || v.tone === "casual" ? v.tone : "formal",
     aiEnabled: v.aiEnabled === true,
     autoReminder: canNotify && v.autoReminder === true,
-    showNow: v.showNow === true,
+    reminderWeekday: normalizeReminderWeekday(v.reminderWeekday),
+    reminderTime: normalizeReminderTime(v.reminderTime),
     showActive: v.showActive === true,
     showUncategorized: v.showUncategorized === true,
     keepWeeks: keep as 4 | 12 | 24,

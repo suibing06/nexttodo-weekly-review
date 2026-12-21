@@ -2,11 +2,12 @@
 import { requestAiReview } from "./ai.ts";
 import { readConfig } from "./config.ts";
 import { findDelayedTaskIds, type HistoryReader } from "./delay.ts";
-import { readHistory, saveReport } from "./storage.ts";
+import { saveReport } from "./storage.ts";
 import type { Lang } from "./text.ts";
 import {
   buildReport,
   markdownReport,
+  resolveWeekStart,
   weekInfo,
   type CompletionLike,
   type FolderLike,
@@ -14,14 +15,22 @@ import {
   type ReportSource,
   type TaskLike,
   type WeekInfo,
+  type WeekStart,
   type WeeklyReport,
 } from "./week.ts";
 
-export async function loadSource(config: ReportConfig): Promise<{ source: ReportSource; scopeLimited: boolean }> {
+export type LoadedSource = { source: ReportSource; weekStart: WeekStart };
+
+/** Keep the optional AI request bounded even when a week has thousands of tasks. */
+export const MAX_AI_ITEMS = 200;
+
+/** Reads nt.data() once and resolves the week's first day (config override or NextTodo's own). */
+export async function loadSource(config: ReportConfig, options: { delay?: boolean } = {}): Promise<LoadedSource> {
   const data = await nt.data();
+  const weekStart = resolveWeekStart(config.weekStart, data.prefs?.week_start);
   let scopeLimited = config.scopeFolderId !== null;
   const delayIds = new Set<string>();
-  if (!scopeLimited) {
+  if (options.delay !== false && !scopeLimited) {
     try {
       const found = await findDelayedTaskIds(nt.history as HistoryReader);
       for (const id of found) delayIds.add(id);
@@ -37,36 +46,43 @@ export async function loadSource(config: ReportConfig): Promise<{ source: Report
       completions: (data.completions ?? []) as unknown as CompletionLike[],
       delayIds,
     },
-    scopeLimited,
+    weekStart,
   };
 }
 
-/** Generates, optionally asks AI once, saves once, and returns both the report and its Markdown. */
+/**
+ * Generates, optionally asks AI once, saves once, and returns both the report and its Markdown.
+ * `range` is used when regenerating a stored week; `now` is always the real generation time, so a
+ * historical report's "today"/overdue never move back to the start of that week.
+ */
 export async function generateReport(
   config: ReportConfig,
   lang: Lang,
-  date: Date = new Date(),
-  range?: WeekInfo,
+  options: { range?: WeekInfo; now?: Date } = {},
 ): Promise<{ report: WeeklyReport; markdown: string; saved: boolean; saveError: string }> {
-  // An explicit range is used when regenerating a stored report, so the exact week is preserved.
-  const info = range ?? weekInfo(date, config.weekStart);
-  const { source, scopeLimited } = await loadSource(config);
-  const base = buildReport(source, info, config, null, null, date);
+  const now = options.now ?? new Date();
+  const { source, weekStart } = await loadSource(config);
+  const info = options.range ?? weekInfo(now, weekStart);
+  const base = buildReport(source, info, config, null, null, now);
   let report = base;
   if (config.aiEnabled) {
     const input = JSON.stringify({
       week: info.label,
-      completed: base.completed.map((x) => ({ folder: x.folder, title: x.title, date: x.date })),
-      active: base.active.map((x) => ({ folder: x.folder, title: x.title, due: x.date, overdueDays: x.overdueDays })),
-      next: base.next.map((x) => ({ folder: x.folder, title: x.title, due: x.date })),
+      totals: {
+        completed: base.completed.length,
+        active: base.active.length,
+        next: base.next.length,
+      },
+      // Lists are capped; the totals above are always complete.
+      completed: base.completed.slice(0, MAX_AI_ITEMS).map((x) => ({ folder: x.folder, title: x.title, date: x.date })),
+      active: base.active.slice(0, MAX_AI_ITEMS).map((x) => ({ folder: x.folder, title: x.title, due: x.date, overdueDays: x.overdueDays })),
+      next: base.next.slice(0, MAX_AI_ITEMS).map((x) => ({ folder: x.folder, title: x.title, due: x.date })),
     });
     const result = await requestAiReview(input, lang);
     report = result.ok
-      ? buildReport(source, info, config, result.review, null, date)
-      : buildReport(source, info, config, null, result.message, date);
-    report.scopeLimited = scopeLimited;
-  } else {
-    report.scopeLimited = scopeLimited;
+      ? buildReport(source, info, config, result.review, null, now)
+      : buildReport(source, info, config, null, result.message, now);
+    report.scopeLimited = base.scopeLimited;
   }
   let saved = true;
   let saveError = "";
@@ -77,16 +93,19 @@ export async function generateReport(
     saved = false;
     saveError = error instanceof Error ? error.message : String(error);
   }
-  return { report, markdown: markdownReport(report, config.tone, config.showUncategorized), saved, saveError };
+  return { report, markdown: markdownReport(report, config.tone, config.showUncategorized, config.showActive), saved, saveError };
 }
 
 export async function markdownFor(report: WeeklyReport): Promise<string> {
   const config = await readConfig();
-  return markdownReport(report, config.tone, config.showUncategorized);
+  return markdownReport(report, config.tone, config.showUncategorized, config.showActive);
 }
 
-export async function currentWeekReport(): Promise<WeeklyReport | null> {
-  const history = await readHistory();
-  const info = weekInfo(new Date(), (await readConfig()).weekStart);
-  return history.find((r) => r.key === info.key) ?? null;
+/** Live panel numbers, independent of saved reports. */
+export async function currentWeekProgress(): Promise<{ done: number; total: number }> {
+  const config = await readConfig();
+  const { source, weekStart } = await loadSource(config, { delay: false });
+  const now = new Date();
+  const report = buildReport(source, weekInfo(now, weekStart), config, null, null, now);
+  return { done: report.progress?.done ?? report.completed.length, total: report.progress?.total ?? report.completed.length };
 }

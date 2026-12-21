@@ -11,10 +11,12 @@
       <section class="hero">
         <div class="toolbar"><nt-button id="generate" variant="tonal"></nt-button></div>
         <p id="headline" class="headline"></p>
+        <p id="scope-note" class="scope-note" hidden></p>
+        <p id="trimmed-note" class="scope-note" hidden></p>
         <div class="metrics">
-          <div class="metric"><strong id="done-count">0</strong><span id="done-label"></span></div>
-          <div class="metric"><strong id="active-count">0</strong><span id="active-label"></span></div>
-          <div class="metric"><strong id="overdue-count">0</strong><span id="overdue-label"></span></div>
+          <div class="metric" id="metric-done"><strong id="done-count">0</strong><span id="done-label"></span></div>
+          <div class="metric" id="metric-active"><strong id="active-count">0</strong><span id="active-label"></span></div>
+          <div class="metric" id="metric-overdue"><strong id="overdue-count">0</strong><span id="overdue-label"></span></div>
         </div>
         <div class="prose">
           <h2 id="good-heading"></h2>
@@ -24,10 +26,9 @@
         </div>
       </section>
 
-      <section class="card">
+      <section class="card" id="completed-card">
         <h2 id="completed-heading"></h2>
         <div id="completed-list"></div>
-        <button id="show-all" type="button" class="more"></button>
       </section>
 
       <section class="card" id="next-todo-card">
@@ -35,15 +36,9 @@
         <div id="next-todo-list"></div>
       </section>
 
-      <section class="card" id="now-card">
-        <h2 id="now-heading"></h2>
-        <div id="now-list"></div>
-      </section>
-
       <section class="card" id="active-card">
         <h2 id="active-heading"></h2>
         <div id="active-list"></div>
-        <button id="show-rest" type="button" class="more"></button>
       </section>
 
       <section class="copy-row">

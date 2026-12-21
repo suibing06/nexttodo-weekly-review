@@ -12,18 +12,16 @@ export type Text = {
   nextHeading: string;
   completedHeading: string;
   noCompleted: string;
+  dayCount: (n: number) => string;
   nextTodoHeading: string;
   noNextTodo: string;
-  nowHeading: string;
-  noNow: string;
-  doNowMark: string;
   activeHeading: string;
-  showAll: (n: number) => string;
-  moreActive: (n: number) => string;
+  noActive: string;
   metricDone: string;
   metricActive: string;
   metricOverdue: string;
   scopeNote: string;
+  trimmedNote: (done: number, active: number) => string;
   history: string;
   noHistory: string;
   regenerate: string;
@@ -36,6 +34,7 @@ export type Text = {
   settingsTitle: string;
   weekStart: string;
   weekStartSub: string;
+  followNextTodo: string;
   monday: string;
   sunday: string;
   scope: string;
@@ -51,8 +50,10 @@ export type Text = {
   reminder: string;
   reminderSub: string;
   reminderUnsupported: string;
-  showNow: string;
-  showNowSub: string;
+  reminderDay: string;
+  reminderTime: string;
+  reminderBody: string;
+  weekdays: string[];
   showActive: string;
   showActiveSub: string;
   showUncategorized: string;
@@ -74,18 +75,16 @@ const ZH: Text = {
   nextHeading: "下周该注意什么",
   completedHeading: "本周完成",
   noCompleted: "暂无完成记录",
+  dayCount: (n: number) => `${n} 条`,
   nextTodoHeading: "下周待办",
   noNextTodo: "暂无下周待办",
-  nowHeading: "现在能做",
-  noNow: "暂无现在能做的事",
-  doNowMark: "现在可做",
-  activeHeading: "未完成事项",
-  showAll: (n: number) => `查看全部 ${n} 项`,
-  moreActive: (n: number) => `另有 ${n} 项进行中`,
+  activeHeading: "未完成 / 逾期",
+  noActive: "暂无未完成事项",
   metricDone: "本周完成",
   metricActive: "进行中",
   metricOverdue: "逾期",
   scopeNote: "当前仅统计所选文件夹，数据可能不完整",
+  trimmedNote: (done: number, active: number) => `历史存档只保留了部分条目（完成 ${done} 条、进行中 ${active} 条）；点「重新生成」可得到完整内容。`,
   history: "历史周报",
   noHistory: "还没有历史周报",
   regenerate: "重新生成",
@@ -97,7 +96,8 @@ const ZH: Text = {
   panelOpen: "打开复盘周报",
   settingsTitle: "复盘周报设置",
   weekStart: "周起始日",
-  weekStartSub: "周报统计区间的第一天",
+  weekStartSub: "默认跟随 NextTodo 的「一周的第一天」，也可以固定为周一或周日",
+  followNextTodo: "跟随 NextTodo",
   monday: "周一",
   sunday: "周日",
   scope: "统计范围",
@@ -110,13 +110,15 @@ const ZH: Text = {
   casual: "口语",
   aiSwitch: "AI 复盘（可选）",
   aiSwitchSub: "开启后，事项标题和日期会发送给 AI 服务商；默认关闭",
-  reminder: "每周五提醒",
-  reminderSub: "周五 18:00 生成并通知；网页端不可用",
+  reminder: "每周提醒",
+  reminderSub: "到设定的周几和几点生成周报并通知；默认周五 18:00，网页端不可用",
   reminderUnsupported: "当前设备不支持通知，已禁用",
-  showNow: "显示「现在能做」",
-  showNowSub: "已设开始时间的事项，默认关闭",
-  showActive: "显示「未完成事项」",
-  showActiveSub: "未设开始时间的事项，默认关闭",
+  reminderDay: "提醒日",
+  reminderTime: "提醒时间",
+  reminderBody: "本周周报可以生成了",
+  weekdays: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
+  showActive: "显示「进行中 / 逾期」",
+  showActiveSub: "未完成/逾期事项卡片，以及复制文本里的进行中一节；顶部三个数字始终显示。默认关闭",
   showUncategorized: "显示「未分类」前缀",
   showUncategorizedSub: "复制周报文本时，未分类事项保留【未分类】前缀，默认关闭",
   keep: "历史保留周数",
@@ -136,18 +138,16 @@ const EN: Text = {
   nextHeading: "What to watch next week",
   completedHeading: "Done this week",
   noCompleted: "Nothing completed yet",
+  dayCount: (n: number) => `${n} items`,
   nextTodoHeading: "To do next week",
   noNextTodo: "Nothing planned for next week",
-  nowHeading: "Do now",
-  noNow: "Nothing to do right now",
-  doNowMark: "Do now",
-  activeHeading: "Unfinished tasks",
-  showAll: (n: number) => `View all ${n} items`,
-  moreActive: (n: number) => `${n} more in progress`,
+  activeHeading: "Unfinished / overdue",
+  noActive: "Nothing open",
   metricDone: "Done",
   metricActive: "In progress",
   metricOverdue: "Overdue",
   scopeNote: "Only the selected folders are included; data may be incomplete",
+  trimmedNote: (done: number, active: number) => `This saved report kept only part of its rows (${done} done, ${active} open); press Regenerate for the full content.`,
   history: "Past reports",
   noHistory: "No past reports yet",
   regenerate: "Regenerate",
@@ -159,7 +159,8 @@ const EN: Text = {
   panelOpen: "Open Weekly Review",
   settingsTitle: "Weekly Review settings",
   weekStart: "Week starts on",
-  weekStartSub: "First day of the report range",
+  weekStartSub: "Follows NextTodo's first day of the week by default; Monday or Sunday can be fixed",
+  followNextTodo: "Follow NextTodo",
   monday: "Monday",
   sunday: "Sunday",
   scope: "Scope",
@@ -172,13 +173,15 @@ const EN: Text = {
   casual: "Casual",
   aiSwitch: "AI review (optional)",
   aiSwitchSub: "When on, task titles and dates are sent to your AI provider; off by default",
-  reminder: "Friday reminder",
-  reminderSub: "Generate and notify at 18:00 on Friday; unavailable on the web",
+  reminder: "Weekly reminder",
+  reminderSub: "Generate and notify on the chosen weekday and time (Friday 18:00 by default); unavailable on the web",
   reminderUnsupported: "Notifications are unavailable here; disabled",
-  showNow: "Show \"Do now\"",
-  showNowSub: "Tasks with a start date set; off by default",
-  showActive: "Show \"Unfinished tasks\"",
-  showActiveSub: "Tasks without a start date; off by default",
+  reminderDay: "Reminder day",
+  reminderTime: "Reminder time",
+  reminderBody: "This week's report is ready",
+  weekdays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+  showActive: "Show \"In progress / overdue\"",
+  showActiveSub: "The unfinished/overdue card and the copied in-progress section; the three top numbers always stay. Off by default",
   showUncategorized: "Show \"Uncategorized\" prefix",
   showUncategorizedSub: "Keep the 【未分类】 tag on uncategorized tasks in copied text; off by default",
   keep: "Weeks to keep",

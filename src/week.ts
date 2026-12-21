@@ -1,19 +1,23 @@
-// Pure weekly-report engine: local-week ranges, grouping, Markdown and retention.
+// Pure weekly-report engine: local-week ranges, completion stats, Markdown and retention.
 // No `nt`, no DOM, no writes — safe to unit test.
 import type { Lang } from "./text.ts";
 
 export type WeekStart = "monday" | "sunday";
+/** `follow` means the same first day the NextTodo account uses. */
+export type WeekStartChoice = "follow" | WeekStart;
 export type Tone = "formal" | "concise" | "casual";
 
 export type ReportConfig = {
-  weekStart: WeekStart;
+  weekStart: WeekStartChoice;
   scopeFolderId: string | null;
   tone: Tone;
   aiEnabled: boolean;
   autoReminder: boolean;
-  /** Show the "currently doable" card on the report page; off by default. */
-  showNow: boolean;
-  /** Show the unfinished-tasks card on the report page; off by default. */
+  /** ISO weekday of the weekly reminder: Monday = 1 … Sunday = 7 (Friday by default). */
+  reminderWeekday: number;
+  /** Local `HH:MM` of the weekly reminder (18:00 by default). */
+  reminderTime: string;
+  /** Show the "in progress / overdue" card, its two top numbers and its Markdown section; off by default. */
   showActive: boolean;
   /** Prefix uncategorized tasks with 【未分类】 in copied Markdown; off by default. */
   showUncategorized: boolean;
@@ -26,8 +30,6 @@ export type TaskLike = {
   folder_id: string | null;
   done_at: number | null;
   dropped: boolean;
-  /** Earliest day the task can be worked on; null or absent means no restriction. */
-  start?: string | null;
   /** `repeat` is present while the task currently repeats; `date` is always set. */
   due: { date: string; repeat?: unknown } | null;
   created_at: number;
@@ -55,7 +57,7 @@ export type ReportLine = {
   date?: string;
   overdueDays?: number;
   delayed?: boolean;
-  /** Task id, used to mark lines that also appear in the "do now" card. */
+  /** Task id, used for the AI payload and delay marks. */
   taskId?: string;
 };
 export type AiReview = {
@@ -64,22 +66,43 @@ export type AiReview = {
   risks: string[];
   next_focus: string[];
 };
+/** The pinned panel's numbers: `done` / `total`. */
+export type WeekProgress = {
+  /** Completion records (or plain done_at finishes) inside this week. */
+  done: number;
+  /** Unfinished tasks whose current due date falls inside this week. */
+  due: number;
+  /** done + due. */
+  total: number;
+};
+/** Full counts before any history-storage trimming. */
+export type ReportTotals = {
+  completed: number;
+  active: number;
+  overdue: number;
+  next: number;
+};
 export type WeeklyReport = {
   key: string;
   label: string;
   startKey: string;
   endKey: string;
+  /** Every completion in the week, one row per completion; never merged. */
   completed: ReportLine[];
-  /** Unfinished tasks with a start date set, regardless of whether it has arrived. */
-  now: ReportLine[];
-  /** Unfinished tasks without a start date. */
-  unfinished: ReportLine[];
+  /** Every unfinished task (not dropped) created before the week ends. */
   active: ReportLine[];
+  /** Unfinished tasks due next week. */
   next: ReportLine[];
   scopeLimited: boolean;
   ai: AiReview | null;
   aiError: string | null;
   generatedAt: number;
+  /** Panel fraction; old saved reports may not have it. */
+  progress?: WeekProgress;
+  /** Full counts; old saved reports may not have it. */
+  totals?: ReportTotals;
+  /** True when a history copy kept only part of the rows to stay under the storage budget. */
+  trimmed?: boolean;
 };
 
 export type WeekInfo = { key: string; label: string; startKey: string; endKey: string; nextKey: string };
@@ -99,6 +122,12 @@ const short = (key: string): string => {
   const [, m, d] = key.split("-");
   return `${Number(m)}/${Number(d)}`;
 };
+
+/** The week's first day: an explicit setting wins; `follow` takes NextTodo's own first day. */
+export function resolveWeekStart(choice: WeekStartChoice, nextTodoWeekStart?: string | null): WeekStart {
+  if (choice === "monday" || choice === "sunday") return choice;
+  return nextTodoWeekStart === "sunday" ? "sunday" : "monday";
+}
 
 /** ISO week key (2026-W51) plus a local range starting on Monday or Sunday. */
 export function weekInfo(date: Date, weekStart: WeekStart = "monday"): WeekInfo {
@@ -203,11 +232,11 @@ export function buildReport(
 
   for (const c of source.completions) {
     // Deleted completion records are kept by the host so the next occurrence keeps its number;
-    // they are not counted as finished work (official API semantics).
+    // they are not counted as finished work.
     if (c.deleted === true) continue;
     if (c.done < info.startKey || c.done >= info.endKey) continue;
     const t = tasks.get(c.task_id);
-    // A record of a deleted task cannot be attributed to a folder or to this week's work.
+    // A record of a deleted task is not part of the current data.
     if (!t) continue;
     if (!inScope(t, scope)) continue;
     completed.push({ folder: folderOf(t.folder_id, names), title: t.title, date: c.done });
@@ -238,34 +267,6 @@ export function buildReport(
     })
     .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
 
-  // Two mutually exclusive views of the unfinished tasks: with vs without a start date.
-  // Whether the start date has arrived is deliberately ignored — that is the host's "next" rule.
-  const activeIds = new Set(active.map((line) => line.taskId));
-  const doNow: ReportLine[] = source.tasks
-    .filter((t) => activeIds.has(t.id))
-    .filter((t) => Boolean(t.start))
-    .map((t) => ({
-      folder: folderOf(t.folder_id, names),
-      title: t.title,
-      date: t.due?.date,
-      delayed: delayIds.has(t.id),
-      taskId: t.id,
-    }))
-    .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
-
-  const noStart: ReportLine[] = source.tasks
-    .filter((t) => activeIds.has(t.id))
-    .filter((t) => !t.start)
-    .map((t) => ({
-      folder: folderOf(t.folder_id, names),
-      title: t.title,
-      date: t.due?.date,
-      overdueDays: t.due && t.due.date < today ? daysBetween(t.due.date, today) : undefined,
-      delayed: delayIds.has(t.id),
-      taskId: t.id,
-    }))
-    .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
-
   const next: ReportLine[] = source.tasks
     .filter((t) => !t.dropped && t.done_at === null)
     .filter((t) => t.due && t.due.date >= info.endKey && t.due.date < info.nextKey)
@@ -277,20 +278,31 @@ export function buildReport(
     }))
     .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || a.title.localeCompare(b.title));
 
+  // Panel denominator: completions this week + unfinished tasks whose current due date falls in
+  // this week. Overdue items from earlier weeks are left out; they live in the unfinished card.
+  const dueThisWeek = active.filter((l) => l.date && l.date >= info.startKey && l.date < info.endKey).length;
+  const progress: WeekProgress = { done: completed.length, due: dueThisWeek, total: completed.length + dueThisWeek };
+  const totals: ReportTotals = {
+    completed: completed.length,
+    active: active.length,
+    overdue: active.filter((l) => (l.overdueDays ?? 0) > 0).length,
+    next: next.length,
+  };
+
   return {
     key: info.key,
     label: info.label,
     startKey: info.startKey,
     endKey: info.endKey,
     completed,
-    now: doNow,
-    unfinished: noStart,
     active,
     next,
     scopeLimited: scope !== null,
     ai,
     aiError,
     generatedAt: now.getTime(),
+    progress,
+    totals,
   };
 }
 
@@ -300,9 +312,22 @@ const HEADINGS: Record<Tone, [string, string, string, string]> = {
   casual: ["这周做完了", "还在做", "下周要做", "AI 复盘"],
 };
 
-/** Renders the exact four-section Markdown template from the spec. */
-export function markdownReport(r: WeeklyReport, tone: Tone = "formal", showUncategorized: boolean = false): string {
+const NUMERALS = ["", "一", "二", "三", "四", "五"];
+
+/**
+ * Renders the Markdown report. Without `showActive` the "in progress / overdue" section is left
+ * out and the remaining sections are renumbered (本周完成 / 下周计划 / 复盘).
+ */
+export function markdownReport(
+  r: WeeklyReport,
+  tone: Tone = "formal",
+  showUncategorized: boolean = false,
+  showActive: boolean = false,
+): string {
   const [done, doing, planning, review] = HEADINGS[tone] ?? HEADINGS.formal;
+  const doneCount = r.totals?.completed ?? r.completed.length;
+  const doingCount = r.totals?.active ?? r.active.length;
+  const nextCount = r.totals?.next ?? r.next.length;
   const line = (item: ReportLine, kind: "done" | "active" | "next"): string => {
     // Uncategorized is noise in copied text; only add its folder tag when explicitly asked.
     const tag = item.folder === "未分类" && !showUncategorized ? item.title : `【${item.folder}】${item.title}`;
@@ -323,21 +348,22 @@ export function markdownReport(r: WeeklyReport, tone: Tone = "formal", showUncat
       ...(r.ai.next_focus.length ? ["", "下周重点", ...r.ai.next_focus.map((x) => `- ${x}`)] : []),
     ].join("\n");
   }
-  return [
-    `# 周报 | ${r.label}`,
-    "",
-    `## 一、${done}（${r.completed.length}）`,
-    ...(r.completed.length ? r.completed.map((x) => line(x, "done")) : ["暂无记录"]),
-    "",
-    `## 二、${doing}（${r.active.length}）`,
-    ...(r.active.length ? r.active.map((x) => line(x, "active")) : ["暂无"]),
-    "",
-    `## 三、${planning}（${r.next.length}）`,
-    ...(r.next.length ? r.next.map((x) => line(x, "next")) : ["暂无"]),
-    "",
-    `## 四、${review}`,
-    ai,
-  ].join("\n");
+  const trimParts = [`完成 ${doneCount} 条`, ...(showActive ? [`进行中 ${doingCount} 条`] : []), `下周 ${nextCount} 条`];
+  const trimNote = r.trimmed
+    ? [`> 历史存档只保留了部分条目（${trimParts.join("、")}）；点「重新生成」可得到完整内容。`, ""]
+    : [];
+  const out: string[] = [`# 周报 | ${r.label}`, "", ...trimNote];
+  let n = 1;
+  out.push(`## ${NUMERALS[n++]}、${done}（${doneCount}）`);
+  out.push(...(r.completed.length ? r.completed.map((x) => line(x, "done")) : ["暂无记录"]));
+  if (showActive) {
+    out.push("", `## ${NUMERALS[n++]}、${doing}（${doingCount}）`);
+    out.push(...(r.active.length ? r.active.map((x) => line(x, "active")) : ["暂无"]));
+  }
+  out.push("", `## ${NUMERALS[n++]}、${planning}（${nextCount}）`);
+  out.push(...(r.next.length ? r.next.map((x) => line(x, "next")) : ["暂无"]));
+  out.push("", `## ${NUMERALS[n++]}、${review}`, ai);
+  return out.join("\n");
 }
 
 /** Keeps only the newest `keepWeeks` week keys, oldest first for removal. */
@@ -350,55 +376,6 @@ export function expireWeeks(keys: string[], keep: number): string[] {
 // Human-facing card data. No Markdown symbols, no field names, no API words.
 // ---------------------------------------------------------------------------
 
-export type MergedLine = {
-  title: string;
-  count: number;
-  first: string;
-  last: string;
-  folders: string[];
-  overdueDays: number;
-};
-
-/** Drops trailing qualifiers such as （上午）/（下午） so repeated chores become one line. */
-export const plainTitle = (title: string): string =>
-  title.replace(/[（(][^）)]*[）)]\s*$/g, "").trim() || title;
-
-/** Groups identical things together, keeping the date span and how often they happened. */
-export function mergeLines(lines: readonly ReportLine[]): MergedLine[] {
-  const map = new Map<string, MergedLine>();
-  for (const line of lines) {
-    const title = plainTitle(line.title);
-    const found = map.get(title);
-    if (!found) {
-      map.set(title, {
-        title,
-        count: 1,
-        first: line.date ?? "",
-        last: line.date ?? "",
-        folders: line.folder && line.folder !== "未分类" ? [line.folder] : [],
-        overdueDays: line.overdueDays ?? 0,
-      });
-      continue;
-    }
-    found.count += 1;
-    if (line.date && (!found.first || line.date < found.first)) found.first = line.date;
-    if (line.date && (!found.last || line.date > found.last)) found.last = line.date;
-    if (line.folder && line.folder !== "未分类" && !found.folders.includes(line.folder)) found.folders.push(line.folder);
-    found.overdueDays = Math.max(found.overdueDays, line.overdueDays ?? 0);
-  }
-  return [...map.values()].sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
-}
-
-export function spanText(line: MergedLine): string {
-  if (!line.first) return "";
-  return line.first === line.last ? short(line.first) : `${short(line.first)}–${short(line.last)}`;
-}
-
-/** Folder names are noise when everything lives in one place. */
-export function needsFolderLabel(lines: readonly ReportLine[]): boolean {
-  return new Set(lines.map((l) => l.folder)).size > 1;
-}
-
 export type CardSummary = {
   headline: string;
   good: string;
@@ -406,17 +383,23 @@ export type CardSummary = {
   completed: number;
   active: number;
   overdue: number;
-  urgent: MergedLine[];
-  quiet: MergedLine[];
-  quietCount: number;
 };
+
+type TitleCount = { title: string; count: number };
+
+/** Exact titles only — never strips brackets or merges different tasks. */
+function countTitles(lines: readonly ReportLine[]): TitleCount[] {
+  const map = new Map<string, number>();
+  for (const line of lines) map.set(line.title, (map.get(line.title) ?? 0) + 1);
+  return [...map].map(([title, count]) => ({ title, count })).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
+}
 
 /** Turns the structured week into three short, human sentences, in the interface language. */
 export function cardSummary(report: WeeklyReport, lang: Lang = "zh"): CardSummary {
-  const completed = report.completed.length;
-  const active = report.active.length;
+  const completed = report.totals?.completed ?? report.completed.length;
+  const active = report.totals?.active ?? report.active.length;
   const today = dateKey(new Date(report.generatedAt));
-  const overdue = report.active.filter((l) => (l.overdueDays ?? 0) > 0).length;
+  const overdue = report.totals?.overdue ?? report.active.filter((l) => (l.overdueDays ?? 0) > 0).length;
   const urgent = report.active
     .filter((l) => {
       if (!l.date) return false;
@@ -424,10 +407,9 @@ export function cardSummary(report: WeeklyReport, lang: Lang = "zh"): CardSummar
       return due > 0 || (l.date >= today && daysBetween(today, l.date) <= 3);
     })
     .sort((a, b) => (b.overdueDays ?? 0) - (a.overdueDays ?? 0) || (a.date ?? "").localeCompare(b.date ?? ""));
-  const mergedDone = mergeLines(report.completed);
-  const top = mergedDone[0];
-  const second = mergedDone[1];
-  const urgentMerged = mergeLines(urgent);
+  const counts = countTitles(report.completed);
+  const top = counts[0];
+  const second = counts[1];
   const quietCount = active - urgent.length;
   const en = lang === "en";
 
@@ -451,7 +433,7 @@ export function cardSummary(report: WeeklyReport, lang: Lang = "zh"): CardSummar
       ? "Few completions were recorded this week; the work may still be in progress. Finish the most important one and the rhythm will come back."
       : "这周没有留下多少完成记录，可能是事情都还压在进行中。先把最要紧的那件做完，节奏就会回来。";
 
-  const focus = urgentMerged[0]?.title ?? top?.title ?? (en ? "the nearest task at hand" : "手头最近的一件事");
+  const focus = urgent[0]?.title ?? top?.title ?? (en ? "the nearest task at hand" : "手头最近的一件事");
   const nextParts = en
     ? [
         `Start with the ${overdue} overdue items and the ones due soon, so they stop weighing on you.`,
@@ -467,6 +449,5 @@ export function cardSummary(report: WeeklyReport, lang: Lang = "zh"): CardSummar
       ];
   const next = nextParts.join("");
 
-  const quietMerged = mergeLines(report.active.filter((l) => !urgent.includes(l)));
-  return { headline, good, next, completed, active, overdue, urgent: urgentMerged, quiet: quietMerged, quietCount };
+  return { headline, good, next, completed, active, overdue };
 }

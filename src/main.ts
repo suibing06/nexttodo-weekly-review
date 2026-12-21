@@ -6,12 +6,10 @@ import { readHistory } from "./storage.ts";
 import { langOf, say } from "./text.ts";
 import {
   cardSummary,
-  mergeLines,
-  needsFolderLabel,
-  spanText,
   weekInfoFromReport,
   type CardSummary,
-  type MergedLine,
+  type ReportLine,
+  type WeekInfo,
   type WeeklyReport,
 } from "./week.ts";
 
@@ -22,19 +20,15 @@ const copyStatus = $("#copy-status");
 const reportText = $<HTMLTextAreaElement>("#report-text");
 const completedList = $("#completed-list");
 const nextTodoList = $("#next-todo-list");
-const nextTodoCard = $("#next-todo-card");
-const nowCard = $("#now-card");
-const nowList = $("#now-list");
-const activeCard = $("#active-card");
 const activeList = $("#active-list");
-const showAll = $<HTMLButtonElement>("#show-all");
-const showRest = $<HTMLButtonElement>("#show-rest");
+const nextTodoCard = $("#next-todo-card");
+const activeCard = $("#active-card");
+const scopeNote = $("#scope-note");
+const trimmedNote = $("#trimmed-note");
 
 let busy = false;
 let current: WeeklyReport | null = null;
 let summary: CardSummary | null = null;
-let allDone = false;
-let showNow = false;
 let showActive = false;
 
 function labels() {
@@ -47,44 +41,82 @@ function labels() {
   $("#next-heading").textContent = t.nextHeading;
   $("#completed-heading").textContent = t.completedHeading;
   $("#next-todo-heading").textContent = t.nextTodoHeading;
-  $("#now-heading").textContent = t.nowHeading;
   $("#active-heading").textContent = t.activeHeading;
   $("#done-label").textContent = t.metricDone;
   $("#active-label").textContent = t.metricActive;
   $("#overdue-label").textContent = t.metricOverdue;
   $("#history-heading").textContent = t.history;
+  scopeNote.textContent = t.scopeNote;
 }
 
-function folderPrefix(line: MergedLine, showFolders: boolean): string {
-  return showFolders && line.folders.length ? `${line.folders.join(" / ")} · ` : "";
+const needsFolders = (lines: readonly ReportLine[]): boolean => new Set(lines.map((l) => l.folder)).size > 1;
+const folderPrefix = (name: string, showFolders: boolean): string =>
+  showFolders && name && name !== "未分类" ? `${name} · ` : "";
+const shortDate = (key: string | undefined): string => (key ? `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}` : "");
+
+function row(name: string, meta: string): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "row";
+  const title = document.createElement("span");
+  title.className = "name";
+  title.textContent = name;
+  const right = document.createElement("span");
+  right.className = "meta";
+  right.textContent = meta;
+  el.append(title, right);
+  return el;
 }
 
-function doneMeta(line: MergedLine, t: ReturnType<typeof say>): string {
-  const span = spanText(line);
-  const times = t === say("en") ? `${line.count}×` : `${line.count} 次`;
-  return span ? `${times}（${span}）` : times;
+/** Completed items: one row per completion, grouped by day, all groups expanded. Never merged. */
+function renderCompleted(lines: readonly ReportLine[], t: ReturnType<typeof say>) {
+  if (!lines.length) {
+    completedList.replaceChildren(row(t.noCompleted, ""));
+    completedList.firstElementChild?.classList.add("empty-row");
+    return;
+  }
+  const folders = needsFolders(lines);
+  const groups = new Map<string, ReportLine[]>();
+  for (const line of lines) {
+    const key = line.date ?? "";
+    const list = groups.get(key);
+    if (list) list.push(line);
+    else groups.set(key, [line]);
+  }
+  const nodes: HTMLElement[] = [];
+  for (const [date, items] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
+    if (date) {
+      const head = document.createElement("div");
+      head.className = "day-head";
+      head.textContent = `${shortDate(date)} · ${t.dayCount(items.length)}`;
+      nodes.push(head);
+    }
+    for (const item of items) {
+      nodes.push(row(`${folderPrefix(item.folder, folders)}${item.title}`, ""));
+    }
+  }
+  completedList.replaceChildren(...nodes);
 }
 
-function activeMeta(line: MergedLine): string {
-  if (line.overdueDays > 0) return `已逾期 ${line.overdueDays} 天`;
-  return line.last ? `截止 ${line.last.slice(5).replace("-", "/")}` : "";
+function activeMeta(line: ReportLine): string {
+  if (line.overdueDays && line.overdueDays > 0) return `已逾期 ${line.overdueDays} 天`;
+  return line.date ? `截止 ${shortDate(line.date)}` : "";
 }
 
-function renderRows(container: HTMLElement, lines: MergedLine[], showFolders: boolean, kind: "done" | "active", t: ReturnType<typeof say>) {
+/** Unfinished / next-week rows: one row per task, no merging. */
+function renderRows(container: HTMLElement, lines: readonly ReportLine[], kind: "active" | "next") {
+  const folders = needsFolders(lines);
   container.replaceChildren(
     ...lines.map((line) => {
-      const row = document.createElement("div");
-      row.className = "row";
-      const name = document.createElement("span");
-      name.className = "name";
-      name.textContent = `${folderPrefix(line, showFolders)}${line.title}`;
-      const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = kind === "done" ? doneMeta(line, t) : activeMeta(line);
-      row.append(name, meta);
-      return row;
+      const meta = kind === "active" ? activeMeta(line) : `截止 ${shortDate(line.date)}`;
+      return row(`${folderPrefix(line.folder, folders)}${line.title}`, meta);
     }),
   );
+}
+
+function emptyRow(container: HTMLElement, text: string) {
+  const empty = row(text, "");
+  empty.classList.add("empty-row");
+  container.replaceChildren(empty);
 }
 
 function renderCard() {
@@ -99,56 +131,25 @@ function renderCard() {
   $("#overdue-count").textContent = String(summary.overdue);
   $("#good-text").textContent = summary.good;
   $("#next-text").textContent = summary.next;
+  scopeNote.hidden = !current.scopeLimited;
+  trimmedNote.hidden = !current.trimmed;
+  trimmedNote.textContent = current.trimmed
+    ? t.trimmedNote(current.totals?.completed ?? current.completed.length, current.totals?.active ?? current.active.length)
+    : "";
 
-  const doneMerged = mergeLines(current.completed);
-  const showFolders = needsFolderLabel(current.completed);
-  const doneShown = allDone ? doneMerged : doneMerged.slice(0, 5);
-  if (doneShown.length) renderRows(completedList, doneShown, showFolders, "done", t);
-  else {
-    const empty = document.createElement("div");
-    empty.className = "row empty-row";
-    empty.textContent = t.noCompleted;
-    completedList.replaceChildren(empty);
-  }
-  showAll.hidden = doneMerged.length <= 5;
-  showAll.textContent = t.showAll(current.completed.length);
+  renderCompleted(current.completed, t);
 
-  // Next week's tasks are always shown, right under "done this week".
-  const nextMerged = mergeLines(current.next);
-  if (nextMerged.length) renderRows(nextTodoList, nextMerged, needsFolderLabel(current.next), "active", t);
-  else {
-    const empty = document.createElement("div");
-    empty.className = "row empty-row";
-    empty.textContent = t.noNextTodo;
-    nextTodoList.replaceChildren(empty);
-  }
+  if (current.next.length) renderRows(nextTodoList, current.next, "next");
+  else emptyRow(nextTodoList, t.noNextTodo);
   nextTodoCard.hidden = false;
 
-  // The "do now" card is opt-in: unfinished tasks that have a start date.
-  const nowMerged = mergeLines(current.now ?? []);
-  nowCard.hidden = !showNow;
-  if (showNow) {
-    if (nowMerged.length) renderRows(nowList, nowMerged, needsFolderLabel(current.now), "active", t);
-    else {
-      const empty = document.createElement("div");
-      empty.className = "row empty-row";
-      empty.textContent = t.noNow;
-      nowList.replaceChildren(empty);
-    }
-  }
-
-  // The unfinished card is opt-in: unfinished tasks without a start date.
+  // The three top numbers always stay. Only the "in progress / overdue" card (and its Markdown
+  // section) follows the setting, which is off by default.
   activeCard.hidden = !showActive;
-  const noStart = current.unfinished ?? [];
-  const noStartMerged = mergeLines(noStart);
-  if (noStartMerged.length) renderRows(activeList, noStartMerged, needsFolderLabel(noStart), "active", t);
-  else {
-    const empty = document.createElement("div");
-    empty.className = "row empty-row";
-    empty.textContent = t.noCompleted;
-    activeList.replaceChildren(empty);
+  if (showActive) {
+    if (current.active.length) renderRows(activeList, current.active, "active");
+    else emptyRow(activeList, t.noActive);
   }
-  showRest.hidden = true;
 }
 
 function show(reportValue: WeeklyReport, markdown: string) {
@@ -163,8 +164,8 @@ async function refreshHistory(): Promise<WeeklyReport[]> {
   const t = say();
   $("#history-list").replaceChildren(
     ...items.map((item) => {
-      const row = document.createElement("div");
-      row.className = "history-item";
+      const el = document.createElement("div");
+      el.className = "history-item";
       const name = document.createElement("span");
       name.textContent = item.label;
       const view = document.createElement("button");
@@ -175,8 +176,8 @@ async function refreshHistory(): Promise<WeeklyReport[]> {
       again.type = "button";
       again.textContent = t.regenerate;
       again.addEventListener("click", () => void regenerate(item));
-      row.append(name, view, again);
-      return row;
+      el.append(name, view, again);
+      return el;
     }),
   );
   if (!items.length) $("#history-list").textContent = t.noHistory;
@@ -184,19 +185,19 @@ async function refreshHistory(): Promise<WeeklyReport[]> {
 }
 
 async function viewHistory(item: WeeklyReport) {
+  showActive = (await readConfig()).showActive;
   show(item, await markdownFor(item));
 }
 
-async function runGenerate(date?: Date, range?: Parameters<typeof generateReport>[3]) {
+async function runGenerate(options: { range?: WeekInfo } = {}) {
   if (busy) return;
   busy = true;
   const t = say();
   generate.textContent = t.generating;
   try {
     const config = await readConfig();
-    showNow = config.showNow;
     showActive = config.showActive;
-    const result = await generateReport(config, langOf(), date, range);
+    const result = await generateReport(config, langOf(), options);
     show(result.report, result.markdown);
     if (!result.saved) await nt.ui.toast(t.saveFailed);
     await refreshHistory();
@@ -209,17 +210,12 @@ async function runGenerate(date?: Date, range?: Parameters<typeof generateReport
 }
 
 async function regenerate(item: WeeklyReport) {
-  const [y, m, d] = item.startKey.split("-").map(Number);
-  // Use the stored range verbatim: re-deriving it from a date shifts the week when
-  // the configured first day changed since the report was generated.
-  await runGenerate(new Date(y, m - 1, d, 12), weekInfoFromReport(item));
+  // Use the stored range verbatim; `now` stays the real time, so historical overdue is not frozen
+  // at the start of that week.
+  await runGenerate({ range: weekInfoFromReport(item) });
 }
 
 generate.addEventListener("click", () => void runGenerate());
-showAll.addEventListener("click", () => {
-  allDone = !allDone;
-  renderCard();
-});
 copy.addEventListener("click", () => {
   const text = reportText.value;
   const device = nt.device;
@@ -246,18 +242,13 @@ function selectText() {
 
 labels();
 void (async () => {
-  const config = await readConfig();
-    showNow = config.showNow;
-    showActive = config.showActive;
   const items = await refreshHistory();
   if (items.length) await viewHistory(items[0]);
 })();
 nt.on("context", () => {
   labels();
   void (async () => {
-    const config = await readConfig();
-    showNow = config.showNow;
-    showActive = config.showActive;
+    showActive = (await readConfig()).showActive;
     renderCard();
   })();
 });

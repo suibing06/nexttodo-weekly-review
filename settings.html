@@ -35,11 +35,6 @@
           <nt-switch id="reminder" slot="end"></nt-switch>
         </nt-row>
         <nt-row>
-          <span id="show-now-label"></span>
-          <span id="show-now-sub" slot="sub"></span>
-          <nt-switch id="show-now" slot="end"></nt-switch>
-        </nt-row>
-        <nt-row>
           <span id="show-active-label"></span>
           <span id="show-active-sub" slot="sub"></span>
           <nt-switch id="show-active" slot="end"></nt-switch>
@@ -49,6 +44,13 @@
           <span id="show-uncategorized-sub" slot="sub"></span>
           <nt-switch id="show-uncategorized" slot="end"></nt-switch>
         </nt-row>
+      </div>
+
+      <div class="field" id="reminder-time-field">
+        <span id="reminder-day-label" class="label"></span>
+        <nt-select id="reminder-day" aria-label="提醒日"></nt-select>
+        <span id="reminder-time-label" class="label"></span>
+        <input id="reminder-time" type="time" step="60" />
       </div>
 
       <div class="field">

@@ -70,6 +70,9 @@
         T("t12", "多次完成记录的普通任务", "f1", Date.now(), false, iso(0)),
         // A task that still repeats counts each completion record, never done_at.
         T("t13", "每日打卡", "f2", null, false, iso(0), 1, null, { every: 1, unit: "day" }),
+        // Different tasks whose titles share a base must stay separate (no merging in v2).
+        T("t14", "清游戏日常（上午）", null, Date.now(), false, null),
+        T("t15", "清游戏日常（下午）", null, Date.now(), false, null),
       ];
       if (params.has("empty")) tasks.length = 0;
       const completions = params.has("empty") ? [] : [
@@ -82,7 +85,8 @@
       ];
       const data = {
         user: "tester", folders, tasks, completions, dependencies: [],
-        shares: [], people: [], attachments: [], prefs: {},
+        shares: [], people: [], attachments: [],
+        prefs: params.get("weekstart") ? { week_start: params.get("weekstart") } : {},
       };
 
       // Change-log batches: one due edit by id, one by Chinese text, one English text.
@@ -102,33 +106,20 @@
       ];
       window.__historyCalls = [];
       const store = {};
-      if (params.has("showactive") || params.has("showuncategorized") || params.has("shownow")) {
+      if (params.has("showuncategorized") || params.has("scope") || params.has("showactive")) {
         store["reviewConfig"] = {
-          weekStart: "monday", scopeFolderId: null, tone: "formal", aiEnabled: false, autoReminder: false,
-          showNow: params.has("shownow"), showActive: params.has("showactive"),
-          showUncategorized: params.has("showuncategorized"), keepWeeks: 12,
+          weekStart: params.get("weekstart") || "follow", scopeFolderId: params.get("scope") || null, tone: "formal", aiEnabled: false, autoReminder: false,
+          reminderWeekday: 5, reminderTime: "18:00",
+          showActive: params.has("showactive"), showUncategorized: params.has("showuncategorized"), keepWeeks: 12,
         };
       }
       store["report:2026-W49"] = {
         key: "2026-W49", label: "2026-W49（12/01 - 12/07）", startKey: "2026-12-01", endKey: "2026-12-08",
         completed: [{ folder: "课程", title: "旧周任务", date: "2026-12-03" }],
-        now: [], unfinished: [], active: [], next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
+        active: [], next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
+        progress: { done: 1, due: 0, total: 1 },
       };
-      // A current-week report so the Next panel has a count to show on first paint.
-      const cwKey = (() => {
-        const t = new Date(); const day = (t.getDay() + 6) % 7;
-        const mon = new Date(t.getFullYear(), t.getMonth(), t.getDate() - day, 12);
-        const thu = new Date(mon); thu.setDate(thu.getDate() + 3);
-        const jan1 = new Date(thu.getFullYear(), 0, 1, 12);
-        const wk = 1 + Math.floor((thu - jan1) / 604800000);
-        return `${thu.getFullYear()}-W${String(wk).padStart(2, "0")}`;
-      })();
-      store[`report:${cwKey}`] = {
-        key: cwKey, label: cwKey, startKey: iso(-7), endKey: iso(0),
-        completed: [{ folder: "课程", title: "本周任务", date: iso(-1) }],
-        now: [], unfinished: [], active: [{ folder: "课程", title: "进行中", date: iso(1) }],
-        next: [], scopeLimited: false, ai: null, aiError: null, generatedAt: 1,
-      };
+      // No saved current-week report on purpose: both the panel and the page must work without one.
 
       // ---- Simulated host web components -------------------------------------------------
       // nt-select mirrors the real host: clicking validates every <option> via nt.ui.choose.
@@ -238,6 +229,8 @@
         },
         notify: {
           schedule: async (n) => { window.__scheduled = n; },
+          cancel: async (id) => { window.__cancelled = (window.__cancelled || []).concat(id); },
+          list: async () => [],
         },
       };
       window.__store = store;
