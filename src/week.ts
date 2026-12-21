@@ -28,7 +28,8 @@ export type TaskLike = {
   dropped: boolean;
   /** Earliest day the task can be worked on; null or absent means no restriction. */
   start?: string | null;
-  due: { date: string } | null;
+  /** `repeat` is present while the task currently repeats; `date` is always set. */
+  due: { date: string; repeat?: unknown } | null;
   created_at: number;
 };
 export type FolderLike = { id: string; name: string; parent_id: string | null };
@@ -171,28 +172,25 @@ export function buildReport(
   const today = dateKey(now);
 
   const completed: ReportLine[] = [];
-  // `completions` only carries repeating tasks' individual finishes. Its ids mark those tasks so
-  // their `done_at` (when present) is not counted a second time below.
-  const repeatingIds = new Set(source.completions.filter((c) => c.deleted !== true).map((c) => c.task_id));
+  // Official recap rule: a repeating task counts from its per-occurrence completion records;
+  // a non-repeating task counts from `done_at`. "Repeating" is judged by the task's *current*
+  // repeat setting — NOT by whether it has completion records, because a task that used to
+  // repeat keeps its old records after the repeat is removed (or when the final completion
+  // ends the repeat, which adds `done_at` and no new record).
+  const isRepeating = (task: TaskLike): boolean => Boolean(task.due?.repeat);
   for (const c of source.completions) {
     // Deleted completion records are kept by the host so the next occurrence keeps its number;
     // they are not counted as finished work (official API semantics).
     if (c.deleted === true) continue;
     if (c.done < info.startKey || c.done >= info.endKey) continue;
     const t = tasks.get(c.task_id);
-    // With a folder scope we cannot tell whether a deleted task belonged to it; skip it
-    // rather than miscounting it under "未分类" in a report the user asked to scope down.
-    if (!t && scope !== null) continue;
-    if (t && !inScope(t, scope)) continue;
-    completed.push({
-      folder: t ? folderOf(t.folder_id, names) : "未分类",
-      title: t?.title ?? "已删除的事项",
-      date: c.done,
-    });
+    // A record of a deleted task, or of a task that no longer repeats, is history — not this week.
+    if (!t || t.dropped || !isRepeating(t)) continue;
+    if (!inScope(t, scope)) continue;
+    completed.push({ folder: folderOf(t.folder_id, names), title: t.title, date: c.done });
   }
-  // A plain task's finish lives in `done_at`, not in `completions`: count those too.
   for (const task of source.tasks) {
-    if (task.dropped || task.done_at === null || repeatingIds.has(task.id)) continue;
+    if (task.dropped || task.done_at === null || isRepeating(task)) continue;
     const done = dateKey(new Date(task.done_at));
     if (done < info.startKey || done >= info.endKey) continue;
     if (!inScope(task, scope)) continue;

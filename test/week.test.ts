@@ -79,18 +79,17 @@ describe("report data", () => {
     { id: "t5", title: "下周才建", folder_id: "f1", done_at: null, dropped: false, due: null, created_at: Date.parse("2026-12-22T12:00:00") },
   ];
 
-  test("deleted completion records are not counted; remaining ones group by folder", () => {
+  test("deleted completion records are not counted; done_at finishes group by folder", () => {
     const w = weekInfo(at("2026-12-18"));
+    const doneTasks = [
+      { ...tasks[0], done_at: Date.parse("2026-12-15T10:00:00") },
+      { ...tasks[2], done_at: Date.parse("2026-12-16T10:00:00") },
+    ];
     const r = buildReport(
       source({
-        tasks,
+        tasks: doneTasks,
         folders,
-        completions: [
-          { task_id: "t3", done: "2026-12-16" },
-          { task_id: "gone", done: "2026-12-17", deleted: true },
-          { task_id: "t1", done: "2026-12-15" },
-          { task_id: "t3", done: "2026-12-10" },
-        ],
+        completions: [{ task_id: "gone", done: "2026-12-17", deleted: true }],
       }),
       w,
       baseConfig(),
@@ -151,6 +150,59 @@ describe("report data", () => {
     assert.equal(r.completed.filter((x) => x.title === "每日打卡").length, 2);
   });
 
+  test("non-repeating task with old completion records still counts from done_at (the missing-task bug)", () => {
+    const w = weekInfo(at("2026-12-22"));
+    const plain = {
+      id: "old1", title: "曾有完成记录的普通任务", folder_id: null,
+      done_at: Date.parse("2026-12-22T20:30:00"), dropped: false,
+      due: { date: "2026-12-22" }, created_at: 1,
+    };
+    const r = buildReport(
+      source({
+        tasks: [plain],
+        // The task used to repeat and keeps old records, but the final completion is only in done_at.
+        completions: [{ task_id: "old1", done: "2026-12-01" }, { task_id: "old1", done: "2026-12-08" }],
+      }),
+      w, baseConfig(), null, null, at("2026-12-22"),
+    );
+    assert.deepEqual(r.completed.map((x) => [x.title, x.date]), [["曾有完成记录的普通任务", "2026-12-22"]]);
+  });
+
+  test("non-repeating task with several completion records this week counts once, not once per record", () => {
+    const w = weekInfo(at("2026-12-22"));
+    const plain = {
+      id: "many1", title: "从重复改成普通的任务", folder_id: null,
+      done_at: Date.parse("2026-12-22T21:00:00"), dropped: false,
+      due: { date: "2026-12-22" }, created_at: 1,
+    };
+    const r = buildReport(
+      source({
+        tasks: [plain],
+        completions: [
+          { task_id: "many1", done: "2026-12-21" },
+          { task_id: "many1", done: "2026-12-22" },
+          { task_id: "many1", done: "2026-12-22" },
+        ],
+      }),
+      w, baseConfig(), null, null, at("2026-12-22"),
+    );
+    assert.equal(r.completed.length, 1);
+    assert.equal(r.completed[0].date, "2026-12-22");
+  });
+
+  test("dropped tasks never count, even if they have completion records", () => {
+    const w = weekInfo(at("2026-12-22"));
+    const dropped = {
+      id: "drop1", title: "已放弃的重复任务", folder_id: null, done_at: null, dropped: true,
+      due: { date: "2026-12-22", repeat: { every: 1, unit: "day" } }, created_at: 1,
+    };
+    const r = buildReport(
+      source({ tasks: [dropped], completions: [{ task_id: "drop1", done: "2026-12-22" }] }),
+      w, baseConfig(), null, null, at("2026-12-22"),
+    );
+    assert.equal(r.completed.length, 0);
+  });
+
   test("do-now and unfinished split by whether a start date is set, ignoring whether it arrived", () => {
     const w = weekInfo(at("2026-12-22"));
     const mk = (id: string, title: string, start: string | null, due: string | null) => ({
@@ -178,12 +230,12 @@ describe("report data", () => {
     assert.ok(!r.active.some((x) => x.title === "根目录事项"));
   });
 
-  test("scope mode drops completions whose task no longer exists (unknown folder)", () => {
+  test("completion records without a live task are not counted as finished work", () => {
     const w = weekInfo(at("2026-12-18"));
     const comps = [{ task_id: "deleted-task", done: "2026-12-16" }];
     const full = buildReport(source({ completions: comps }), w, baseConfig());
     const scoped = buildReport(source({ completions: comps }), w, baseConfig({ scopeFolderId: "f1" }));
-    assert.ok(full.completed.some((x) => x.title === "已删除的事项"));
+    assert.equal(full.completed.length, 0);
     assert.equal(scoped.completed.length, 0);
   });
 
@@ -201,11 +253,11 @@ describe("report data", () => {
     const r = buildReport(
       source({
         tasks: [
-          { id: "u1", title: "听第13集", folder_id: null, done_at: 1, dropped: false, due: null, created_at: 1 },
-          { id: "u2", title: "复习考试", folder_id: "f1", done_at: 1, dropped: false, due: null, created_at: 1 },
+          { id: "u1", title: "听第13集", folder_id: null, done_at: Date.parse("2026-12-16T10:00:00"), dropped: false, due: null, created_at: 1 },
+          { id: "u2", title: "复习考试", folder_id: "f1", done_at: Date.parse("2026-12-17T10:00:00"), dropped: false, due: null, created_at: 1 },
         ],
         folders: [{ id: "f1", name: "课程", parent_id: null }],
-        completions: [{ task_id: "u1", done: "2026-12-16" }, { task_id: "u2", done: "2026-12-17" }],
+        completions: [],
       }),
       w,
       baseConfig(),
@@ -265,8 +317,8 @@ describe("the readable card", () => {
     const w = weekInfo(at("2026-12-18"));
     const r = buildReport(
       source({
-        tasks: [{ id: "t3", title: "取快递", folder_id: "f2", done_at: 1, dropped: false, due: null, created_at: 1 }],
-        completions: [{ task_id: "t3", done: "2026-12-16" }],
+        tasks: [{ id: "t3", title: "取快递", folder_id: "f2", done_at: Date.parse("2026-12-16T10:00:00"), dropped: false, due: null, created_at: 1 }],
+        completions: [],
       }),
       w,
       baseConfig(),
@@ -288,7 +340,9 @@ describe("the readable card", () => {
     const w = weekInfo(at("2026-12-18"));
     const r = buildReport(
       source({
-        tasks: [{ id: "t3", title: "取快递", folder_id: "f2", done_at: 1, dropped: false, due: null, created_at: 1 }],
+        tasks: [
+          { id: "t3", title: "取快递", folder_id: "f2", done_at: null, dropped: false, due: { date: "2026-12-20", repeat: { every: 1, unit: "day" } }, created_at: 1 },
+        ],
         folders: [{ id: "f2", name: "生活", parent_id: null }],
         completions: [
           { task_id: "t3", done: "2026-12-16" },

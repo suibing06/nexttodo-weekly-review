@@ -20,11 +20,19 @@ const { check, done } = reporter();
   check("generate fills a non-empty headline", headline.length > 0, headline);
   const doneCount = (await page.locator("#done-count").textContent()) || "0";
   check("completed metric is counted", Number(doneCount) >= 2, doneCount);
+  const completedText = (await page.locator("#completed-list").textContent()) || "";
+  check("plain task finished via done_at appears in the done card", completedText.includes("普通完成的任务"), completedText);
   check(
-    "plain task finished via done_at appears in the done card",
-    (await page.locator("#completed-list").textContent()).includes("普通完成的任务"),
-    (await page.locator("#completed-list").textContent()) || "",
+    "legacy-record plain task still counts from done_at (missing-task regression)",
+    completedText.includes("旧记录但今天完成的任务"),
+    completedText,
   );
+  check(
+    "non-repeating task with several records counts once, not once per record",
+    /多次完成记录的普通任务\s*1 次/.test(completedText),
+    completedText,
+  );
+  check("repeating task counts its completion records", /每日打卡\s*2 次/.test(completedText), completedText);
   const md = await page.locator("#report-text").inputValue();
   check("Markdown text has all four sections", ["# 周报", "一、", "二、", "三、", "四、"].every((s) => md.includes(s)), md.slice(0, 120));
   check("copied Markdown omits the uncategorized prefix by default", md.includes("未分类的听书记录") && !md.includes("【未分类】"), md.slice(0, 200));

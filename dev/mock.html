@@ -39,8 +39,10 @@
       document.documentElement.lang = params.get("lang") || "zh";
 
       const F = (id, name, parent_id = null) => ({ id, name, parent_id });
-      const T = (id, title, folder_id, done_at, dropped, due, created_at = 1, start = null) => ({
-        id, title, folder_id, done_at, dropped, start, due: due ? { date: due } : null, created_at,
+      const T = (id, title, folder_id, done_at, dropped, due, created_at = 1, start = null, repeat = null) => ({
+        id, title, folder_id, done_at, dropped, start,
+        due: due ? { date: due, ...(repeat ? { repeat } : {}) } : null,
+        created_at,
       });
       // Dates are relative to today so the generated report always has data in its current week.
       const today = new Date();
@@ -53,21 +55,29 @@
       const tasks = [
         T("t1", "完成小组作业", "f1", null, false, iso(-1)),
         T("t2", "复习考试", "f1", null, false, iso(2)),
-        T("t3", "取快递", "f2", 1, false, null),
+        T("t3", "取快递", "f2", Date.now(), false, null),
         T("t4", "下周要交的表", "f1", null, false, iso(8)),
         T("t5", "已完成但下周截止", "f1", 1, false, iso(9)),
         T("t6", "已删但下周截止", "f2", null, true, iso(10)),
-        T("t7", "未分类的听书记录", null, 1, false, null),
+        T("t7", "未分类的听书记录", null, Date.now(), false, null),
         // A plain task finished this week: completion lives in done_at, with no completion record.
         T("t8", "普通完成的任务", "f1", Date.now(), false, iso(0)),
         T("t9", "开始日在未来", "f1", null, false, iso(3), 1, iso(6)),
         T("t10", "已逾期未完成", "f1", null, false, iso(-2)),
+        // Regression: a task that used to repeat keeps old records, but the final finish is only done_at.
+        T("t11", "旧记录但今天完成的任务", "f1", Date.now(), false, iso(0)),
+        // Regression: a non-repeating task with several recent records must count once, from done_at.
+        T("t12", "多次完成记录的普通任务", "f1", Date.now(), false, iso(0)),
+        // A task that still repeats counts each completion record, never done_at.
+        T("t13", "每日打卡", "f2", null, false, iso(0), 1, null, { every: 1, unit: "day" }),
       ];
       if (params.has("empty")) tasks.length = 0;
       const completions = params.has("empty") ? [] : [
-        { task_id: "t3", done: iso(0) },
-        { task_id: "t1", done: iso(-2) },
-        { task_id: "t7", done: iso(0) },
+        { task_id: "t11", done: iso(-20) },
+        { task_id: "t12", done: iso(0) },
+        { task_id: "t12", done: iso(0) },
+        { task_id: "t13", done: iso(0) },
+        { task_id: "t13", done: iso(0) },
         { task_id: "gone", done: iso(-1), deleted: true },
       ];
       const data = {
