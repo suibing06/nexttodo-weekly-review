@@ -2,6 +2,7 @@
 // (never from a saved report, so it always shows numbers). The host has no API to open a plugin page
 // from a panel, so this card is display-only — no tap, no toast.
 import "./panel.css";
+import { installErrorHooks, logError } from "./log.ts";
 import { currentWeekProgress } from "./report.ts";
 import { say } from "./text.ts";
 
@@ -15,8 +16,9 @@ async function draw() {
   try {
     const progress = await currentWeekProgress();
     count = `${progress.done} / ${progress.total}`;
-  } catch {
+  } catch (error) {
     // Keep a readable 0 / 0 if the host data is temporarily unavailable.
+    void logError("panel", error, "draw");
   }
   if (mine !== seq) return;
   const row = document.createElement("div");
@@ -27,6 +29,7 @@ async function draw() {
   box.replaceChildren(row);
 }
 
+installErrorHooks("panel");
 void draw();
 nt.on("data", () => void draw());
 nt.on("context", () => void draw());

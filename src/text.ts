@@ -61,6 +61,21 @@ export type Text = {
   keep: string;
   keepSub: string;
   save: string;
+  feedbackHeading: string;
+  feedbackSub: string;
+  feedbackCount: (n: number) => string;
+  noLog: string;
+  copyLog: string;
+  openFeedback: string;
+  clearLog: string;
+  logCopied: string;
+  logCopyFailed: string;
+  logCleared: string;
+  confirmClear: string;
+  issueTitle: string;
+  issueBody: string;
+  openFeedbackFailed: string;
+  diagIncluded: string;
 };
 
 const ZH: Text = {
@@ -124,6 +139,21 @@ const ZH: Text = {
   keep: "历史保留周数",
   keepSub: "超出后按周次淘汰",
   save: "保存",
+  feedbackHeading: "错误日志与反馈",
+  feedbackSub: "遇到问题时，把错误日志复制下来贴到 GitHub 反馈里；日志只含时间、页面、错误信息和插件环境，不记录事项标题，也不会自动联网发送。",
+  feedbackCount: (n: number) => `最近 ${n} 条记录`,
+  noLog: "暂无错误记录",
+  copyLog: "复制错误日志",
+  openFeedback: "打开反馈页",
+  clearLog: "清空日志",
+  logCopied: "错误日志已复制，请粘贴到反馈里",
+  logCopyFailed: "复制失败，请手动选择下方的日志文本",
+  logCleared: "已清空错误日志",
+  confirmClear: "清空所有错误日志？",
+  issueTitle: "复盘周报错误反馈",
+  issueBody: "请描述遇到的问题；错误日志已复制到剪贴板，请粘贴到下面：\n\n",
+  openFeedbackFailed: "无法打开浏览器，请手动访问 GitHub 仓库的 Issues",
+  diagIncluded: "含最近一次统计诊断",
 };
 
 const EN: Text = {
@@ -187,6 +217,21 @@ const EN: Text = {
   keep: "Weeks to keep",
   keepSub: "Older weeks are dropped",
   save: "Save",
+  feedbackHeading: "Error log & feedback",
+  feedbackSub: "When something goes wrong, copy the error log into the GitHub issue; it holds time, page, error text and plugin environment only — no task titles, and nothing is sent automatically.",
+  feedbackCount: (n: number) => `${n} recent ${n === 1 ? "entry" : "entries"}`,
+  noLog: "No errors logged",
+  copyLog: "Copy error log",
+  openFeedback: "Open feedback page",
+  clearLog: "Clear log",
+  logCopied: "Error log copied — paste it into the feedback",
+  logCopyFailed: "Copy failed; select the log text below manually",
+  logCleared: "Error log cleared",
+  confirmClear: "Clear all error log entries?",
+  issueTitle: "Weekly Review error report",
+  issueBody: "Describe what went wrong; the error log is on your clipboard — paste it below:\n\n",
+  openFeedbackFailed: "Could not open the browser; please visit the GitHub Issues page manually",
+  diagIncluded: "includes the latest stats diagnostic",
 };
 
 export const langOf = (): Lang => (nt.context.language === "en" ? "en" : "zh");

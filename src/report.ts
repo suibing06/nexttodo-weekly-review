@@ -2,16 +2,20 @@
 import { requestAiReview } from "./ai.ts";
 import { readConfig } from "./config.ts";
 import { findDelayedTaskIds, type HistoryReader } from "./delay.ts";
+import { recordDiagnostics } from "./diag.ts";
+import { logError, logEvent } from "./log.ts";
 import { saveReport } from "./storage.ts";
 import type { Lang } from "./text.ts";
 import {
   buildReport,
+  buildReportDetailed,
   markdownReport,
   resolveWeekStart,
   weekInfo,
   type CompletionLike,
   type FolderLike,
   type ReportConfig,
+  type ReportDiagnostics,
   type ReportSource,
   type TaskLike,
   type WeekInfo,
@@ -19,16 +23,46 @@ import {
   type WeeklyReport,
 } from "./week.ts";
 
-export type LoadedSource = { source: ReportSource; weekStart: WeekStart };
+export type LoadedSource = { source: ReportSource; weekStart: WeekStart; prefsWeekStart: string | null };
 
 /** Keep the optional AI request bounded even when a week has thousands of tasks. */
 export const MAX_AI_ITEMS = 200;
 
+const timeZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  } catch {
+    return "";
+  }
+};
+
+const weekStartSource = (config: ReportConfig, prefs: string | null): string => {
+  if (config.weekStart === "follow") {
+    return prefs === "sunday" || prefs === "monday" ? `跟随 NextTodo（${prefs === "sunday" ? "周日" : "周一"}）` : "跟随 NextTodo（未设置，按周一）";
+  }
+  return `设置固定（${config.weekStart === "sunday" ? "周日" : "周一"}）`;
+};
+
+const diagExtra = (
+  config: ReportConfig,
+  prefsWeekStart: string | null,
+  trigger: string,
+): Pick<ReportDiagnostics, "trigger" | "weekStartSource" | "prefsWeekStart" | "timeZone"> => ({
+  trigger,
+  weekStartSource: weekStartSource(config, prefsWeekStart),
+  prefsWeekStart,
+  timeZone: timeZone(),
+});
+
 /** Reads nt.data() once and resolves the week's first day (config override or NextTodo's own). */
 export async function loadSource(config: ReportConfig, options: { delay?: boolean } = {}): Promise<LoadedSource> {
   const data = await nt.data();
-  const weekStart = resolveWeekStart(config.weekStart, data.prefs?.week_start);
-  let scopeLimited = config.scopeFolderId !== null;
+  const folders = (data.folders ?? []) as unknown as FolderLike[];
+  const prefsWeekStart = typeof data.prefs?.week_start === "string" ? data.prefs.week_start : null;
+  const weekStart = resolveWeekStart(config.weekStart, prefsWeekStart);
+  // A stale folder id should not silently skip history/delay; buildReport falls back to all tasks.
+  const scopeExists = config.scopeFolderId !== null && config.scopeFolderId !== "" && folders.some((f) => f.id === config.scopeFolderId);
+  let scopeLimited = scopeExists;
   const delayIds = new Set<string>();
   if (options.delay !== false && !scopeLimited) {
     try {
@@ -42,11 +76,12 @@ export async function loadSource(config: ReportConfig, options: { delay?: boolea
   return {
     source: {
       tasks: (data.tasks ?? []) as unknown as TaskLike[],
-      folders: (data.folders ?? []) as unknown as FolderLike[],
+      folders,
       completions: (data.completions ?? []) as unknown as CompletionLike[],
       delayIds,
     },
     weekStart,
+    prefsWeekStart,
   };
 }
 
@@ -58,12 +93,15 @@ export async function loadSource(config: ReportConfig, options: { delay?: boolea
 export async function generateReport(
   config: ReportConfig,
   lang: Lang,
-  options: { range?: WeekInfo; now?: Date } = {},
+  options: { range?: WeekInfo; now?: Date; trigger?: "page" | "background" } = {},
 ): Promise<{ report: WeeklyReport; markdown: string; saved: boolean; saveError: string }> {
   const now = options.now ?? new Date();
-  const { source, weekStart } = await loadSource(config);
+  const { source, weekStart, prefsWeekStart } = await loadSource(config);
   const info = options.range ?? weekInfo(now, weekStart);
-  const base = buildReport(source, info, config, null, null, now);
+  const detailed = buildReportDetailed(source, info, config, null, null, now);
+  const base = detailed.report;
+  // Record why this calculation came out the way it did (title-free); the export includes it.
+  await recordDiagnostics({ ...detailed.diagnostics, ...diagExtra(config, prefsWeekStart, options.trigger ?? "page") });
   let report = base;
   if (config.aiEnabled) {
     const input = JSON.stringify({
@@ -79,10 +117,10 @@ export async function generateReport(
       next: base.next.slice(0, MAX_AI_ITEMS).map((x) => ({ folder: x.folder, title: x.title, due: x.date })),
     });
     const result = await requestAiReview(input, lang);
+    if (!result.ok) void logEvent("warn", "ai", result.message);
     report = result.ok
       ? buildReport(source, info, config, result.review, null, now)
       : buildReport(source, info, config, null, result.message, now);
-    report.scopeLimited = base.scopeLimited;
   }
   let saved = true;
   let saveError = "";
@@ -92,6 +130,7 @@ export async function generateReport(
     // The caller shows "generated but not saved" via a toast, with the reason.
     saved = false;
     saveError = error instanceof Error ? error.message : String(error);
+    void logError("report", error, "saveReport");
   }
   return { report, markdown: markdownReport(report, config.tone, config.showUncategorized, config.showActive), saved, saveError };
 }
@@ -101,11 +140,13 @@ export async function markdownFor(report: WeeklyReport): Promise<string> {
   return markdownReport(report, config.tone, config.showUncategorized, config.showActive);
 }
 
-/** Live panel numbers, independent of saved reports. */
+/** Live panel numbers, independent of saved reports; also records the latest diagnostic. */
 export async function currentWeekProgress(): Promise<{ done: number; total: number }> {
   const config = await readConfig();
-  const { source, weekStart } = await loadSource(config, { delay: false });
+  const { source, weekStart, prefsWeekStart } = await loadSource(config, { delay: false });
   const now = new Date();
-  const report = buildReport(source, weekInfo(now, weekStart), config, null, null, now);
+  const detailed = buildReportDetailed(source, weekInfo(now, weekStart), config, null, null, now);
+  await recordDiagnostics({ ...detailed.diagnostics, ...diagExtra(config, prefsWeekStart, "panel") });
+  const report = detailed.report;
   return { done: report.progress?.done ?? report.completed.length, total: report.progress?.total ?? report.completed.length };
 }

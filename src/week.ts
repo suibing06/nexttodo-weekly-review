@@ -26,6 +26,8 @@ export type ReportConfig = {
 
 export type TaskLike = {
   id: string;
+  /** NextTodo's task number, when present; only used in diagnostics. */
+  number?: number;
   title: string;
   folder_id: string | null;
   done_at: number | null;
@@ -106,6 +108,56 @@ export type WeeklyReport = {
 };
 
 export type WeekInfo = { key: string; label: string; startKey: string; endKey: string; nextKey: string };
+
+/** A small, title-free diagnostic sample (task numbers/dates/reasons only). */
+export type DiagSample = {
+  number?: number;
+  id?: string;
+  date?: string;
+  due?: string;
+  reason?: string;
+  source?: string;
+};
+/** Why the counts came out the way they did; exported for bug reports, never sent automatically. */
+export type ReportDiagnostics = {
+  key: string;
+  startKey: string;
+  endKey: string;
+  today: string;
+  config: {
+    weekStart: string;
+    scopeFolderId: string | null;
+    scopeFolderExists: boolean;
+    scopeEffective: "all" | "folder" | "folder-missing";
+    showActive: boolean;
+    keepWeeks: number;
+  };
+  inputs: {
+    tasks: number;
+    folders: number;
+    completions: number;
+    doneAtTasks: number;
+    droppedTasks: number;
+    repeatingTasks: number;
+    deletedCompletions: number;
+  };
+  completed: { count: number; byRecord: number; byDoneAt: number; sample: DiagSample[] };
+  active: { count: number; dueInWeek: number; overdue: number; sample: DiagSample[] };
+  next: { count: number; sample: DiagSample[] };
+  progress: { done: number; due: number; total: number };
+  excluded: {
+    completionRecords: { deleted: number; outOfRange: number; missingTask: number; outOfScope: number };
+    doneAt: { dropped: number; endingRecord: number; outOfRange: number; outOfScope: number; counted: number };
+    unfinished: { dropped: number; hasDoneAt: number; createdAfterEnd: number; outOfScope: number; counted: number };
+    nextTasks: { dropped: number; hasDoneAt: number; dueNotNextWeek: number; outOfScope: number; counted: number };
+  };
+  excludedSample: DiagSample[];
+  /** Added by report.ts when recording. */
+  trigger?: string;
+  weekStartSource?: string;
+  prefsWeekStart?: string | null;
+  timeZone?: string;
+};
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 export const dateKey = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -192,6 +244,8 @@ function folderOf(id: string | null, names: Map<string, string>): string {
 const daysBetween = (fromKey: string, toKey: string): number =>
   Math.round((localDate(toKey).getTime() - localDate(fromKey).getTime()) / 86400000);
 
+const SAMPLE_LIMIT = 30;
+
 /** Builds the structured report. All dates are local `YYYY-MM-DD` strings. */
 export function buildReport(
   source: ReportSource,
@@ -201,11 +255,54 @@ export function buildReport(
   aiError: string | null = null,
   now: Date = new Date(),
 ): WeeklyReport {
+  return buildReportDetailed(source, info, config, ai, aiError, now).report;
+}
+
+/**
+ * Builds the report plus a title-free diagnostics snapshot explaining the counting:
+ * config/scope, input totals, output counts and why records/tasks were excluded.
+ */
+export function buildReportDetailed(
+  source: ReportSource,
+  info: WeekInfo,
+  config: ReportConfig,
+  ai: AiReview | null = null,
+  aiError: string | null = null,
+  now: Date = new Date(),
+): { report: WeeklyReport; diagnostics: ReportDiagnostics } {
   const names = new Map(source.folders.map((f) => [f.id, f.name] as const));
-  const scope = config.scopeFolderId ? descendants(source.folders, config.scopeFolderId) : null;
   const tasks = new Map(source.tasks.map((t) => [t.id, t] as const));
   const delayIds = source.delayIds ?? new Set<string>();
   const today = dateKey(now);
+  const endMs = localDate(info.endKey).getTime();
+
+  // A folder scope pointing at a deleted folder used to exclude every task (0 / 0, nothing counted).
+  // Fall back to all tasks in that case, and say so in the diagnostics.
+  const scopeConfigured = config.scopeFolderId !== null && config.scopeFolderId !== "";
+  const scopeFolderExists = scopeConfigured && source.folders.some((f) => f.id === config.scopeFolderId);
+  const scope = scopeFolderExists && config.scopeFolderId ? descendants(source.folders, config.scopeFolderId) : null;
+  const scopeEffective: ReportDiagnostics["config"]["scopeEffective"] = scopeFolderExists
+    ? "folder"
+    : scopeConfigured
+      ? "folder-missing"
+      : "all";
+
+  const excluded: ReportDiagnostics["excluded"] = {
+    completionRecords: { deleted: 0, outOfRange: 0, missingTask: 0, outOfScope: 0 },
+    doneAt: { dropped: 0, endingRecord: 0, outOfRange: 0, outOfScope: 0, counted: 0 },
+    unfinished: { dropped: 0, hasDoneAt: 0, createdAfterEnd: 0, outOfScope: 0, counted: 0 },
+    nextTasks: { dropped: 0, hasDoneAt: 0, dueNotNextWeek: 0, outOfScope: 0, counted: 0 },
+  };
+  const completedSample: DiagSample[] = [];
+  const activeSample: DiagSample[] = [];
+  const nextSample: DiagSample[] = [];
+  const excludedSample: DiagSample[] = [];
+  const sample = (list: DiagSample[], item: DiagSample): void => {
+    if (list.length < SAMPLE_LIMIT) list.push(item);
+  };
+  const taskRef = (t: TaskLike): { number?: number; id: string } => (t.number !== undefined ? { number: t.number, id: t.id.slice(0, 8) } : { id: t.id.slice(0, 8) });
+  const excludedRef = (reason: string, task: TaskLike, extra: Partial<DiagSample> = {}): DiagSample =>
+    ({ ...taskRef(task), reason, ...extra });
 
   const completed: ReportLine[] = [];
   // Mirrors NextTodo's own recap (apps/web/src/domain/recap.ts, crates/core/src/recap.rs):
@@ -230,53 +327,130 @@ export function buildReport(
     return best?.deleted === true ? undefined : best;
   };
 
+  let byRecord = 0;
   for (const c of source.completions) {
     // Deleted completion records are kept by the host so the next occurrence keeps its number;
     // they are not counted as finished work.
-    if (c.deleted === true) continue;
-    if (c.done < info.startKey || c.done >= info.endKey) continue;
+    if (c.deleted === true) {
+      excluded.completionRecords.deleted++;
+      const owner = tasks.get(c.task_id);
+      sample(excludedSample, {
+        ...(owner ? taskRef(owner) : { id: c.task_id.slice(0, 8) }),
+        date: c.done,
+        due: c.due,
+        reason: "completion-deleted",
+      });
+      continue;
+    }
+    if (c.done < info.startKey || c.done >= info.endKey) {
+      excluded.completionRecords.outOfRange++;
+      continue;
+    }
     const t = tasks.get(c.task_id);
     // A record of a deleted task is not part of the current data.
-    if (!t) continue;
-    if (!inScope(t, scope)) continue;
+    if (!t) {
+      excluded.completionRecords.missingTask++;
+      sample(excludedSample, { id: c.task_id.slice(0, 8), date: c.done, due: c.due, reason: "task-missing" });
+      continue;
+    }
+    if (!inScope(t, scope)) {
+      excluded.completionRecords.outOfScope++;
+      sample(excludedSample, excludedRef("completion-out-of-scope", t, { date: c.done, due: c.due }));
+      continue;
+    }
+    byRecord++;
     completed.push({ folder: folderOf(t.folder_id, names), title: t.title, date: c.done });
+    sample(completedSample, { ...taskRef(t), date: c.done, source: "completion" });
   }
   for (const task of source.tasks) {
-    if (task.dropped || task.done_at === null || endingRecord(task)) continue;
+    if (task.done_at === null) continue;
+    if (task.dropped) {
+      excluded.doneAt.dropped++;
+      continue;
+    }
+    if (endingRecord(task)) {
+      excluded.doneAt.endingRecord++;
+      sample(excludedSample, excludedRef("ending-record-dedupe", task, { date: dateKey(new Date(task.done_at)), due: task.due?.date }));
+      continue;
+    }
     const done = dateKey(new Date(task.done_at));
-    if (done < info.startKey || done >= info.endKey) continue;
-    if (!inScope(task, scope)) continue;
+    if (done < info.startKey || done >= info.endKey) {
+      excluded.doneAt.outOfRange++;
+      continue;
+    }
+    if (!inScope(task, scope)) {
+      excluded.doneAt.outOfScope++;
+      sample(excludedSample, excludedRef("done_at-out-of-scope", task, { date: done, due: task.due?.date }));
+      continue;
+    }
+    excluded.doneAt.counted++;
     completed.push({ folder: folderOf(task.folder_id, names), title: task.title, date: done });
+    sample(completedSample, { ...taskRef(task), date: done, source: "done_at" });
   }
   completed.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || a.title.localeCompare(b.title));
 
-  const active: ReportLine[] = source.tasks
-    .filter((t) => !t.dropped && t.done_at === null && t.created_at < localDate(info.endKey).getTime())
-    .filter((t) => inScope(t, scope))
-    .map((t) => {
-      const due = t.due?.date;
-      const overdue = due && due < today ? daysBetween(due, today) : undefined;
-      return {
-        folder: folderOf(t.folder_id, names),
-        title: t.title,
-        date: due,
-        overdueDays: overdue,
-        delayed: delayIds.has(t.id),
-        taskId: t.id,
-      };
-    })
-    .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
+  const active: ReportLine[] = [];
+  for (const task of source.tasks) {
+    if (task.dropped) {
+      excluded.unfinished.dropped++;
+      continue;
+    }
+    if (task.done_at !== null) {
+      excluded.unfinished.hasDoneAt++;
+      continue;
+    }
+    if (!(task.created_at < endMs)) {
+      excluded.unfinished.createdAfterEnd++;
+      continue;
+    }
+    if (!inScope(task, scope)) {
+      excluded.unfinished.outOfScope++;
+      sample(excludedSample, excludedRef("unfinished-out-of-scope", task, { date: task.due?.date }));
+      continue;
+    }
+    excluded.unfinished.counted++;
+    const due = task.due?.date;
+    const overdue = due && due < today ? daysBetween(due, today) : undefined;
+    active.push({
+      folder: folderOf(task.folder_id, names),
+      title: task.title,
+      date: due,
+      overdueDays: overdue,
+      delayed: delayIds.has(task.id),
+      taskId: task.id,
+    });
+    sample(activeSample, {
+      ...taskRef(task),
+      date: due,
+      reason: overdue ? "overdue" : due && due >= info.startKey && due < info.endKey ? "due-this-week" : due ? "due-later" : "no-due",
+    });
+  }
+  active.sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || a.title.localeCompare(b.title));
 
-  const next: ReportLine[] = source.tasks
-    .filter((t) => !t.dropped && t.done_at === null)
-    .filter((t) => t.due && t.due.date >= info.endKey && t.due.date < info.nextKey)
-    .filter((t) => inScope(t, scope))
-    .map((t) => ({
-      folder: folderOf(t.folder_id, names),
-      title: t.title,
-      date: t.due!.date,
-    }))
-    .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || a.title.localeCompare(b.title));
+  const next: ReportLine[] = [];
+  for (const task of source.tasks) {
+    if (task.dropped) {
+      excluded.nextTasks.dropped++;
+      continue;
+    }
+    if (task.done_at !== null) {
+      excluded.nextTasks.hasDoneAt++;
+      continue;
+    }
+    const due = task.due?.date;
+    if (!(due && due >= info.endKey && due < info.nextKey)) {
+      excluded.nextTasks.dueNotNextWeek++;
+      continue;
+    }
+    if (!inScope(task, scope)) {
+      excluded.nextTasks.outOfScope++;
+      continue;
+    }
+    excluded.nextTasks.counted++;
+    next.push({ folder: folderOf(task.folder_id, names), title: task.title, date: due });
+    sample(nextSample, { ...taskRef(task), date: due });
+  }
+  next.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || a.title.localeCompare(b.title));
 
   // Panel denominator: completions this week + unfinished tasks whose current due date falls in
   // this week. Overdue items from earlier weeks are left out; they live in the unfinished card.
@@ -289,7 +463,7 @@ export function buildReport(
     next: next.length,
   };
 
-  return {
+  const report: WeeklyReport = {
     key: info.key,
     label: info.label,
     startKey: info.startKey,
@@ -304,6 +478,36 @@ export function buildReport(
     progress,
     totals,
   };
+  const diagnostics: ReportDiagnostics = {
+    key: info.key,
+    startKey: info.startKey,
+    endKey: info.endKey,
+    today,
+    config: {
+      weekStart: config.weekStart,
+      scopeFolderId: config.scopeFolderId,
+      scopeFolderExists,
+      scopeEffective,
+      showActive: config.showActive,
+      keepWeeks: config.keepWeeks,
+    },
+    inputs: {
+      tasks: source.tasks.length,
+      folders: source.folders.length,
+      completions: source.completions.length,
+      doneAtTasks: source.tasks.filter((t) => t.done_at !== null).length,
+      droppedTasks: source.tasks.filter((t) => t.dropped).length,
+      repeatingTasks: source.tasks.filter((t) => Boolean(t.due?.repeat)).length,
+      deletedCompletions: source.completions.filter((c) => c.deleted === true).length,
+    },
+    completed: { count: completed.length, byRecord, byDoneAt: excluded.doneAt.counted, sample: completedSample },
+    active: { count: active.length, dueInWeek: dueThisWeek, overdue: totals.overdue, sample: activeSample },
+    next: { count: next.length, sample: nextSample },
+    progress,
+    excluded,
+    excludedSample,
+  };
+  return { report, diagnostics };
 }
 
 const HEADINGS: Record<Tone, [string, string, string, string]> = {

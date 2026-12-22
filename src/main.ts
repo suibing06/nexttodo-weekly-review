@@ -1,6 +1,8 @@
 // The report page: a readable weekly card first, a copyable text second.
 import "./style.css";
 import { readConfig } from "./config.ts";
+import { mountFeedback } from "./feedback.ts";
+import { installErrorHooks, logError } from "./log.ts";
 import { generateReport, markdownFor } from "./report.ts";
 import { readHistory } from "./storage.ts";
 import { langOf, say } from "./text.ts";
@@ -202,6 +204,7 @@ async function runGenerate(options: { range?: WeekInfo } = {}) {
     if (!result.saved) await nt.ui.toast(t.saveFailed);
     await refreshHistory();
   } catch (error) {
+    void logError("page", error, "generate");
     await nt.ui.toast(error instanceof Error ? error.message : String(error));
   } finally {
     busy = false;
@@ -240,7 +243,9 @@ function selectText() {
   }
 }
 
+installErrorHooks("page");
 labels();
+mountFeedback($("#feedback"));
 void (async () => {
   const items = await refreshHistory();
   if (items.length) await viewHistory(items[0]);

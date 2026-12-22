@@ -80,6 +80,28 @@ const { check, done } = reporter();
 }
 
 {
+  // Error log & feedback: uncaught errors are recorded, can be copied and opened as a GitHub issue.
+  const { browser, page } = await open("settings");
+  check("feedback section is rendered", (await page.locator("#feedback .feedback-copy").count()) === 1 && ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("暂无错误记录"));
+  await page.evaluate(() => { setTimeout(() => { throw new Error("测试错误 boom"); }, 0); });
+  await page.waitForTimeout(250);
+  const logText = (await page.locator("#feedback .feedback-log").inputValue()) || "";
+  check("uncaught errors are logged with environment info", logText.includes("测试错误 boom") && logText.includes("版本：") && logText.includes("插件："), logText.slice(0, 220));
+  check("error count updates", ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("1 条记录"));
+  await page.locator("#feedback .feedback-copy").click();
+  await page.waitForTimeout(150);
+  check("copy exports the full error log", ((await page.evaluate(() => window.__copied || ""))).includes("测试错误 boom"));
+  await page.locator("#feedback .feedback-open").click();
+  await page.waitForTimeout(200);
+  const opened = await page.evaluate(() => window.__openedUrl || "");
+  check("open feedback points at GitHub issues with a prefilled title", opened.startsWith("https://github.com/suibing06/nexttodo-weekly-review/issues/new?title=") && opened.includes("issues/new"), opened);
+  await page.locator("#feedback .feedback-clear").click();
+  await page.waitForTimeout(200);
+  check("clear asks for confirmation and empties the log", ((await page.evaluate(() => window.__confirmed || []))).length === 1 && ((await page.locator("#feedback .feedback-log").inputValue()) || "") === "" && ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("暂无错误记录"));
+  await browser.close();
+}
+
+{
   // English interface: labels translate, option values stay stable.
   const { browser, page, errors } = await open("settings", "lang=en");
   const title = await page.locator("#settings-title").textContent();

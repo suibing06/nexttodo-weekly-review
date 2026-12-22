@@ -203,6 +203,8 @@
             n.id = "toast"; n.textContent = String(s); document.body.append(n);
             window.__toasts = (window.__toasts || []).concat(String(s));
           },
+          openUrl: async (url) => { window.__openedUrl = String(url); },
+          confirm: async (text) => { window.__confirmed = (window.__confirmed || []).concat(String(text)); return true; },
           // Host validation: value must be a non-empty string, label non-empty, values unique.
           choose: async (options) => {
             if (!Array.isArray(options) || !options.length) throw new Error("invalid count");

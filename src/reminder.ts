@@ -1,6 +1,7 @@
 // Weekly reminder scheduling. The pure helpers are unit-tested; `syncReminder` talks to nt.notify
 // and is shared by the background (on start/notification/context) and settings (right after save).
 import type { ReportConfig } from "./week.ts";
+import { logError } from "./log.ts";
 import { say } from "./text.ts";
 
 export const REMINDER_ID = "weekly-review-friday";
@@ -63,7 +64,8 @@ export async function syncReminder(config: Pick<ReportConfig, "autoReminder" | "
       body: t.reminderBody,
       card: false,
     });
-  } catch {
+  } catch (error) {
     // Rate limit or unsupported device: pages still work without notifications.
+    void logError("reminder", error, "schedule");
   }
 }

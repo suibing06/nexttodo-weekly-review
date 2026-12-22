@@ -1,6 +1,8 @@
 // Settings: week start, scope, tone, optional AI, optional reminder, retention.
 import "./settings.css";
 import { readConfig, writeConfig } from "./config.ts";
+import { mountFeedback } from "./feedback.ts";
+import { installErrorHooks, logError } from "./log.ts";
 import { normalizeReminderTime, normalizeReminderWeekday, syncReminder } from "./reminder.ts";
 import { ALL_SCOPE, folderIdToScopeValue, scopeChoices, scopeValueToFolderId, type ScopeFolder } from "./scope.ts";
 import { say } from "./text.ts";
@@ -112,12 +114,15 @@ save.addEventListener("click", () => {
       await syncReminder(next);
       config = next;
       await nt.ui.toast(say().saved);
-    } catch {
+    } catch (error) {
+      void logError("settings", error, "save");
       await nt.ui.toast(say().saveFailed);
     }
   })();
 });
 
+installErrorHooks("settings");
+mountFeedback($("#feedback"));
 void (async () => {
   config = await readConfig();
   await scopeOptions(config.scopeFolderId);

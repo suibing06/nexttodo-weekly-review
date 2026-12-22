@@ -39,6 +39,12 @@ const { check, done } = reporter();
   );
   check("completed rows are grouped by day", (await page.locator("#completed-list .day-head").count()) >= 1);
 
+  // Generating also stores a title-free statistics diagnostic, shown in the feedback block.
+  const diagText = (await page.locator("#feedback .feedback-log").inputValue()) || "";
+  check("stats diagnostic is recorded after generate", diagText.includes("统计诊断") && diagText.includes(`本周完成=${doneCount}`) && diagText.includes("版本："), diagText.slice(0, 240));
+  check("stats diagnostic never includes task titles", !diagText.includes("普通完成的任务") && !diagText.includes("每日打卡"), diagText.slice(0, 400));
+  check("feedback count notes the diagnostic", ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("统计诊断"));
+
   const md = await page.locator("#report-text").inputValue();
   check("default Markdown has three sections (no in-progress section)", ["# 周报", "一、", "二、", "三、"].every((s) => md.includes(s)) && !md.includes("二、进行中"), md.slice(0, 200));
   check("copied Markdown omits the uncategorized prefix by default", md.includes("未分类的听书记录") && !md.includes("【未分类】"), md.slice(0, 200));
