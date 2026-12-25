@@ -8,6 +8,8 @@ import { readHistory } from "./storage.ts";
 import { langOf, say } from "./text.ts";
 import {
   cardSummary,
+  resolveWeekStart,
+  weekInfo,
   weekInfoFromReport,
   type CardSummary,
   type ReportLine,
@@ -248,7 +250,21 @@ labels();
 mountFeedback($("#feedback"));
 void (async () => {
   const items = await refreshHistory();
-  if (items.length) await viewHistory(items[0]);
+  try {
+    // Open on this week's report; if it has not been generated yet, compute it on the spot
+    // (a new device or a new week must not look empty).
+    const config = await readConfig();
+    showActive = config.showActive;
+    const data = await nt.data();
+    const weekStart = resolveWeekStart(config.weekStart, data.prefs?.week_start);
+    const currentKey = weekInfo(new Date(), weekStart).key;
+    const current = items.find((r) => r.key === currentKey);
+    if (current) await viewHistory(current);
+    else await runGenerate();
+  } catch (error) {
+    void logError("page", error, "initial");
+    if (items.length) await viewHistory(items[0]);
+  }
 })();
 nt.on("context", () => {
   labels();

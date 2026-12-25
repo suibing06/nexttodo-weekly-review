@@ -27,6 +27,9 @@ export type LoadedSource = { source: ReportSource; weekStart: WeekStart; prefsWe
 
 /** Keep the optional AI request bounded even when a week has thousands of tasks. */
 export const MAX_AI_ITEMS = 200;
+/** Delay analysis is optional; skip it for very large accounts and cap its wait time. */
+export const MAX_DELAY_TASKS = 2000;
+export const DELAY_TIMEOUT_MS = 1500;
 
 const timeZone = (): string => {
   try {
@@ -63,10 +66,14 @@ export async function loadSource(config: ReportConfig, options: { delay?: boolea
   // A stale folder id should not silently skip history/delay; buildReport falls back to all tasks.
   const scopeExists = config.scopeFolderId !== null && config.scopeFolderId !== "" && folders.some((f) => f.id === config.scopeFolderId);
   let scopeLimited = scopeExists;
+  const tasks = (data.tasks ?? []) as unknown as TaskLike[];
   const delayIds = new Set<string>();
-  if (options.delay !== false && !scopeLimited) {
+  // Delay marks ("曾调整截止") are minor; never let a huge account or a slow/hung history call block
+  // the whole report. The panel path already skips history entirely.
+  if (options.delay !== false && !scopeLimited && tasks.length <= MAX_DELAY_TASKS) {
     try {
-      const found = await findDelayedTaskIds(nt.history as HistoryReader);
+      const timeout = new Promise<Set<string>>((resolve) => setTimeout(() => resolve(new Set<string>()), DELAY_TIMEOUT_MS));
+      const found = await Promise.race([findDelayedTaskIds(nt.history as HistoryReader), timeout]);
       for (const id of found) delayIds.add(id);
     } catch (error) {
       const code = error !== null && typeof error === "object" ? String((error as { code?: unknown }).code ?? "") : "";
@@ -75,7 +82,7 @@ export async function loadSource(config: ReportConfig, options: { delay?: boolea
   }
   return {
     source: {
-      tasks: (data.tasks ?? []) as unknown as TaskLike[],
+      tasks,
       folders,
       completions: (data.completions ?? []) as unknown as CompletionLike[],
       delayIds,
