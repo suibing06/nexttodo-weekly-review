@@ -21,6 +21,8 @@ export type ReportConfig = {
   showActive: boolean;
   /** Prefix uncategorized tasks with 【未分类】 in copied Markdown; off by default. */
   showUncategorized: boolean;
+  /** Show the "Error log & feedback" block on the report page only; off by default. */
+  showFeedback: boolean;
   keepWeeks: 4 | 12 | 24;
 };
 

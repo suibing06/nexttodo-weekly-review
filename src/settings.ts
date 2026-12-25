@@ -1,7 +1,6 @@
 // Settings: week start, scope, tone, optional AI, optional reminder, retention.
 import "./settings.css";
 import { readConfig, writeConfig } from "./config.ts";
-import { mountFeedback } from "./feedback.ts";
 import { installErrorHooks, logError } from "./log.ts";
 import { normalizeReminderTime, normalizeReminderWeekday, syncReminder } from "./reminder.ts";
 import { ALL_SCOPE, folderIdToScopeValue, scopeChoices, scopeValueToFolderId, type ScopeFolder } from "./scope.ts";
@@ -22,6 +21,7 @@ const reminderDay = $<NtSelect>("#reminder-day");
 const reminderTime = $<HTMLInputElement>("#reminder-time");
 const showActiveSwitch = $<NtSwitch>("#show-active");
 const showUncategorizedSwitch = $<NtSwitch>("#show-uncategorized");
+const showFeedbackSwitch = $<NtSwitch>("#show-feedback");
 const save = $<HTMLElement>("#save");
 
 let config: ReportConfig | null = null;
@@ -76,6 +76,8 @@ function render() {
   $("#show-active-sub").textContent = t.showActiveSub;
   $("#show-uncategorized-label").textContent = t.showUncategorized;
   $("#show-uncategorized-sub").textContent = t.showUncategorizedSub;
+  $("#show-feedback-label").textContent = t.showFeedback;
+  $("#show-feedback-sub").textContent = t.showFeedbackSub;
   $("#ai-note").textContent = t.aiNote;
   save.textContent = t.save;
   weekStart.value = c.weekStart;
@@ -91,6 +93,7 @@ function render() {
   reminderTime.disabled = !nt.context.can.notify;
   showActiveSwitch.checked = c.showActive;
   showUncategorizedSwitch.checked = c.showUncategorized;
+  showFeedbackSwitch.checked = c.showFeedback;
   reminderSwitch.toggleAttribute("disabled", !nt.context.can.notify);
 }
 
@@ -106,6 +109,7 @@ save.addEventListener("click", () => {
       reminderTime: normalizeReminderTime(reminderTime.value),
       showActive: showActiveSwitch.checked,
       showUncategorized: showUncategorizedSwitch.checked,
+      showFeedback: showFeedbackSwitch.checked,
       keepWeeks: keep.value === "4" ? 4 : keep.value === "24" ? 24 : 12,
     };
     try {
@@ -122,7 +126,6 @@ save.addEventListener("click", () => {
 });
 
 installErrorHooks("settings");
-mountFeedback($("#feedback"));
 void (async () => {
   config = await readConfig();
   await scopeOptions(config.scopeFolderId);

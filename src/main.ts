@@ -245,9 +245,17 @@ function selectText() {
   }
 }
 
+const feedbackRoot = $("#feedback");
+// Error logs are still recorded in the background, but the feedback block is opt-in and
+// appears on the report page only (never in settings).
+function showFeedbackBlock(enabled: boolean): void {
+  feedbackRoot.hidden = !enabled;
+}
+
 installErrorHooks("page");
 labels();
-mountFeedback($("#feedback"));
+mountFeedback(feedbackRoot);
+showFeedbackBlock(false);
 void (async () => {
   const items = await refreshHistory();
   try {
@@ -255,6 +263,7 @@ void (async () => {
     // (a new device or a new week must not look empty).
     const config = await readConfig();
     showActive = config.showActive;
+    showFeedbackBlock(config.showFeedback);
     const data = await nt.data();
     const weekStart = resolveWeekStart(config.weekStart, data.prefs?.week_start);
     const currentKey = weekInfo(new Date(), weekStart).key;
@@ -269,7 +278,9 @@ void (async () => {
 nt.on("context", () => {
   labels();
   void (async () => {
-    showActive = (await readConfig()).showActive;
+    const config = await readConfig();
+    showActive = config.showActive;
+    showFeedbackBlock(config.showFeedback);
     renderCard();
   })();
 });

@@ -7,6 +7,7 @@ const { check, done } = reporter();
 {
   const { browser, page, errors } = await open("settings");
   check("settings page renders without page errors", errors.length === 0, errors.join(" | "));
+  check("error log & feedback block is never rendered on settings", (await page.locator("#feedback").count()) === 0 && (await page.locator("#feedback .feedback-copy").count()) === 0);
 
   for (const id of ["week-start", "scope", "tone", "keep"]) {
     const opts = await page.locator(`#${id}`).evaluate((el) => [...el.options].map((o) => ({ value: o.value, label: o.textContent })));
@@ -18,8 +19,8 @@ const { check, done } = reporter();
   check("week-start lists follow/monday/sunday", JSON.stringify(weekOpts) === JSON.stringify(["follow", "monday", "sunday"]), JSON.stringify(weekOpts));
   check("week-start defaults to follow", (await page.locator("#week-start").evaluate((el) => el.value)) === "follow");
 
-  // The old do-now / unfinished display switches are gone.
-  check("removed display switches are gone", (await page.locator("#show-now").count()) === 0 && (await page.locator("#show-active").count()) === 0);
+  // The old do-now / unfinished display switches are gone (#show-active is now "In progress / overdue").
+  check("removed do-now switch is gone", (await page.locator("#show-now").count()) === 0 && (await page.locator("#show-unfinished").count()) === 0);
 
   // Reminder day/time: 7 weekdays, default Friday 18:00.
   const dayOpts = await page.locator("#reminder-day").evaluate((el) => [...el.options].map((o) => o.value));
@@ -50,10 +51,12 @@ const { check, done } = reporter();
   await page.locator("#show-active").click();
   check("show-uncategorized switch defaults off", (await page.locator("#show-uncategorized").evaluate((el) => el.checked)) === false);
   await page.locator("#show-uncategorized").click();
+  check("show-feedback switch defaults off", (await page.locator("#show-feedback").evaluate((el) => el.checked)) === false);
+  await page.locator("#show-feedback").click();
   await page.locator("#save").click();
   await page.waitForTimeout(200);
   const saved = await page.evaluate(() => (window.__written || []).filter(([k]) => k === "reviewConfig").pop()?.[1]);
-  check("saved config round-trips the chosen values", saved && saved.scopeFolderId === "f3" && saved.weekStart === "sunday" && saved.tone === "concise" && saved.keepWeeks === 24 && saved.aiEnabled === true && saved.showActive === true && saved.showUncategorized === true, JSON.stringify(saved));
+  check("saved config round-trips the chosen values", saved && saved.scopeFolderId === "f3" && saved.weekStart === "sunday" && saved.tone === "concise" && saved.keepWeeks === 24 && saved.aiEnabled === true && saved.showActive === true && saved.showUncategorized === true && saved.showFeedback === true, JSON.stringify(saved));
   check("saved config has custom reminder day/time", saved && saved.reminderWeekday === 7 && saved.reminderTime === "09:30" && saved.autoReminder === true, JSON.stringify(saved));
   check("saved config has no removed do-now flag", saved && !("showNow" in saved), JSON.stringify(saved));
   const scheduled = await page.evaluate(() => window.__scheduled || null);
@@ -76,28 +79,6 @@ const { check, done } = reporter();
   check("show-in-progress stays off by default", saved && saved.showActive === false, JSON.stringify(saved));
   const cancelled = await page.evaluate(() => window.__cancelled || []);
   check("saving with the reminder off cancels any old schedule", cancelled.includes("weekly-review-friday"), JSON.stringify(cancelled));
-  await browser.close();
-}
-
-{
-  // Error log & feedback: uncaught errors are recorded, can be copied and opened as a GitHub issue.
-  const { browser, page } = await open("settings");
-  check("feedback section is rendered", (await page.locator("#feedback .feedback-copy").count()) === 1 && ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("暂无错误记录"));
-  await page.evaluate(() => { setTimeout(() => { throw new Error("测试错误 boom"); }, 0); });
-  await page.waitForTimeout(250);
-  const logText = (await page.locator("#feedback .feedback-log").inputValue()) || "";
-  check("uncaught errors are logged with environment info", logText.includes("测试错误 boom") && logText.includes("版本：") && logText.includes("插件："), logText.slice(0, 220));
-  check("error count updates", ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("1 条记录"));
-  await page.locator("#feedback .feedback-copy").click();
-  await page.waitForTimeout(150);
-  check("copy exports the full error log", ((await page.evaluate(() => window.__copied || ""))).includes("测试错误 boom"));
-  await page.locator("#feedback .feedback-open").click();
-  await page.waitForTimeout(200);
-  const opened = await page.evaluate(() => window.__openedUrl || "");
-  check("open feedback points at GitHub issues with a prefilled title", opened.startsWith("https://github.com/suibing06/nexttodo-weekly-review/issues/new?title=") && opened.includes("issues/new"), opened);
-  await page.locator("#feedback .feedback-clear").click();
-  await page.waitForTimeout(200);
-  check("clear asks for confirmation and empties the log", ((await page.evaluate(() => window.__confirmed || []))).length === 1 && ((await page.locator("#feedback .feedback-log").inputValue()) || "") === "" && ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("暂无错误记录"));
   await browser.close();
 }
 

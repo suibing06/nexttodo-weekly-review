@@ -5,7 +5,7 @@
     "en": "Turn a week of task history into a copy-ready Markdown review, with optional AI insights grounded in your own data."
   },
   "author": { "name": "suibing06", "url": "https://github.com/suibing06" },
-  "version": "1.4.2",
+  "version": "1.4.3",
   "api": "1.2",
   "categories": ["stats", "tool"],
   "icon": "icon.svg",

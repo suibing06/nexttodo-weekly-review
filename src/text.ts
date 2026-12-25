@@ -58,6 +58,8 @@ export type Text = {
   showActiveSub: string;
   showUncategorized: string;
   showUncategorizedSub: string;
+  showFeedback: string;
+  showFeedbackSub: string;
   keep: string;
   keepSub: string;
   save: string;
@@ -136,6 +138,8 @@ const ZH: Text = {
   showActiveSub: "未完成/逾期事项卡片，以及复制文本里的进行中一节；顶部三个数字始终显示。默认关闭",
   showUncategorized: "显示「未分类」前缀",
   showUncategorizedSub: "复制周报文本时，未分类事项保留【未分类】前缀，默认关闭",
+  showFeedback: "显示「错误日志与反馈」",
+  showFeedbackSub: "仅在周报主页面显示错误日志与反馈区；默认关闭",
   keep: "历史保留周数",
   keepSub: "超出后按周次淘汰",
   save: "保存",
@@ -214,6 +218,8 @@ const EN: Text = {
   showActiveSub: "The unfinished/overdue card and the copied in-progress section; the three top numbers always stay. Off by default",
   showUncategorized: "Show \"Uncategorized\" prefix",
   showUncategorizedSub: "Keep the 【未分类】 tag on uncategorized tasks in copied text; off by default",
+  showFeedback: "Show \"Error log & feedback\"",
+  showFeedbackSub: "Show the error log & feedback block on the report page only; off by default",
   keep: "Weeks to keep",
   keepSub: "Older weeks are dropped",
   save: "Save",

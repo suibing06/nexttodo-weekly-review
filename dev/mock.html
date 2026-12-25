@@ -106,11 +106,12 @@
       ];
       window.__historyCalls = [];
       const store = {};
-      if (params.has("showuncategorized") || params.has("scope") || params.has("showactive")) {
+      if (params.has("showuncategorized") || params.has("scope") || params.has("showactive") || params.has("showfeedback")) {
         store["reviewConfig"] = {
           weekStart: params.get("weekstart") || "follow", scopeFolderId: params.get("scope") || null, tone: "formal", aiEnabled: false, autoReminder: false,
           reminderWeekday: 5, reminderTime: "18:00",
-          showActive: params.has("showactive"), showUncategorized: params.has("showuncategorized"), keepWeeks: 12,
+          showActive: params.has("showactive"), showUncategorized: params.has("showuncategorized"),
+          showFeedback: params.has("showfeedback"), keepWeeks: 12,
         };
       }
       store["report:2026-W49"] = {

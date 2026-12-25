@@ -14,6 +14,7 @@ export const defaultConfig = (): ReportConfig => ({
   reminderTime: "18:00",
   showActive: false,
   showUncategorized: false,
+  showFeedback: false,
   keepWeeks: 12,
 });
 
@@ -33,6 +34,7 @@ export function normalizeConfig(raw: unknown, canNotify = true): ReportConfig {
     reminderTime: normalizeReminderTime(v.reminderTime),
     showActive: v.showActive === true,
     showUncategorized: v.showUncategorized === true,
+    showFeedback: v.showFeedback === true,
     keepWeeks: keep as 4 | 12 | 24,
   };
 }

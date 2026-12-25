@@ -39,11 +39,8 @@ const { check, done } = reporter();
   );
   check("completed rows are grouped by day", (await page.locator("#completed-list .day-head").count()) >= 1);
 
-  // Generating also stores a title-free statistics diagnostic, shown in the feedback block.
-  const diagText = (await page.locator("#feedback .feedback-log").inputValue()) || "";
-  check("stats diagnostic is recorded after generate", diagText.includes("统计诊断") && diagText.includes(`本周完成=${doneCount}`) && diagText.includes("版本："), diagText.slice(0, 240));
-  check("stats diagnostic never includes task titles", !diagText.includes("普通完成的任务") && !diagText.includes("每日打卡"), diagText.slice(0, 400));
-  check("feedback count notes the diagnostic", ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("统计诊断"));
+  // The error log & feedback block is opt-in and hidden by default on the report page.
+  check("feedback block is hidden by default", (await page.locator("#feedback").isHidden()) && (await page.locator("#feedback .feedback-copy").count()) === 1);
 
   const md = await page.locator("#report-text").inputValue();
   check("default Markdown has three sections (no in-progress section)", ["# 周报", "一、", "二、", "三、"].every((s) => md.includes(s)) && !md.includes("二、进行中"), md.slice(0, 200));
@@ -133,6 +130,39 @@ const { check, done } = reporter();
   check("empty unfinished card shows a readable empty state", ((await page.locator("#active-list").textContent()) || "").includes("暂无未完成事项"));
   check("next-todo card stays visible with an empty state when no tasks are due next week", (await page.locator("#next-todo-card").isVisible()) && ((await page.locator("#next-todo-list").textContent()) || "").includes("暂无下周待办"));
   check("empty data page renders without errors", errors.length === 0, errors.join(" | "));
+  await browser.close();
+}
+
+{
+  // With the opt-in switch on, the feedback block appears on the report page only:
+  // diagnostics, uncaught-error logging, copy, open feedback page and clear.
+  const { browser, page, errors } = await open("index", "showfeedback=1");
+  await page.locator("#generate").click();
+  await page.waitForTimeout(450);
+  const doneCount = Number((await page.locator("#done-count").textContent()) || "0");
+  check("feedback block appears when the switch is on", await page.locator("#feedback").isVisible());
+  const diagText = (await page.locator("#feedback .feedback-log").inputValue()) || "";
+  check("stats diagnostic is recorded after generate", diagText.includes("统计诊断") && diagText.includes(`本周完成=${doneCount}`) && diagText.includes("版本："), diagText.slice(0, 240));
+  check("stats diagnostic never includes task titles", !diagText.includes("普通完成的任务") && !diagText.includes("每日打卡"), diagText.slice(0, 400));
+  check("feedback count notes the diagnostic", ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("统计诊断"));
+
+  await page.locator("#feedback .feedback-clear").click();
+  await page.waitForTimeout(150);
+  check("clear asks for confirmation and empties the log", ((await page.evaluate(() => window.__confirmed || []))).length === 1 && ((await page.locator("#feedback .feedback-log").inputValue()) || "") === "" && ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("暂无错误记录"));
+
+  await page.evaluate(() => { setTimeout(() => { throw new Error("测试错误 boom"); }, 0); });
+  await page.waitForTimeout(250);
+  const logText = (await page.locator("#feedback .feedback-log").inputValue()) || "";
+  check("uncaught errors are logged with environment info", logText.includes("测试错误 boom") && logText.includes("版本：") && logText.includes("插件："), logText.slice(0, 220));
+  check("error count updates", ((await page.locator("#feedback .feedback-count").textContent()) || "").includes("1 条记录"));
+  await page.locator("#feedback .feedback-copy").click();
+  await page.waitForTimeout(150);
+  check("copy exports the full error log", ((await page.evaluate(() => window.__copied || ""))).includes("测试错误 boom"));
+  await page.locator("#feedback .feedback-open").click();
+  await page.waitForTimeout(200);
+  const opened = await page.evaluate(() => window.__openedUrl || "");
+  check("open feedback points at GitHub issues with a prefilled title", opened.startsWith("https://github.com/suibing06/nexttodo-weekly-review/issues/new?title=") && opened.includes("issues/new"), opened);
+  check("feedback page renders without unexpected errors", errors.every((e) => e.includes("测试错误 boom")), errors.join(" | "));
   await browser.close();
 }
 
